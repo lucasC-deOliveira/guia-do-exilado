@@ -8,6 +8,8 @@ const { exportMobalyticsVariant, pobShareCode } = require('./mobalytics-pob.cjs'
 const { createMobalyticsComparisonCache } = require('./mobalytics-comparison.cjs');
 const { pobBinLaunchUri, publishPobCode } = require('./pob-import.cjs');
 const { savedPobProfiles, activeCharacterProfile } = require('./pob-profiles.cjs');
+const { activeCharacterLevel, characterLevel, buildXmlAtLevel } = require('./character-progress.cjs');
+const { overlayBuildData } = require('./pob-overlay-tree.cjs');
 const { PobWorker } = require('./pob-worker.cjs');
 const { parseBuildData, isPobXml } = require('./pob-build-data.cjs');
 const pob2Data = require('./pob2-data.cjs');
@@ -24,7 +26,7 @@ let comparisonCache;
 function initPobWorker() {
   shared.pobWorker = new PobWorker(app.getPath('userData'), dlog, (st) => {
     overlays.send(shared.mainWin, 'pob:status', st);
-  });
+  }, (buildPath) => activeCharacterLevel(shared.config?.pob, buildPath));
   return shared.pobWorker;
 }
 
@@ -265,7 +267,9 @@ async function buildData(profileId) {
     if (st.size > MAX_BUILD_BYTES) throw new Error('build file too large');
     const xml = await fs.promises.readFile(profile.xmlPath, 'utf8');
     if (!isPobXml(xml)) return { ok: false, code: 'INVALID_XML', error: tr('O arquivo da build não é do Path of Building 2.', 'The build file is not a Path of Building 2 file.') };
-    return { ok: true, data: { profileId: profile.id, name: profile.name || '', ...parseBuildData(xml) } };
+    const data = parseBuildData(xml);
+    data.meta.level = characterLevel(profile) ?? data.meta.level;
+    return { ok: true, data: { profileId: profile.id, name: profile.name || '', ...data } };
   } catch (err) {
     dlog('build do PoB2: leitura falhou', { code: err?.code || 'erro' });
     return { ok: false, code: 'READ_FAILED', error: tr('Não foi possível ler o arquivo da build.', 'Could not read the build file.') };
@@ -279,6 +283,14 @@ function pob2Reply(res) {
 
 function registerPob2Ipc() {
   ipcMain.handle('pob:build-data', (_e, profileId) => buildData(profileId));
+  ipcMain.handle('pob:overlay-build-data', async () => {
+    try {
+      return pob2Reply(await overlayBuildData(shared.config?.pob, buildData));
+    } catch (err) {
+      dlog('árvore da build alvo: leitura falhou', { code: err?.code || 'erro' });
+      return { ok: false, code: 'POB2_READ_FAILED', error: '' };
+    }
+  });
   ipcMain.handle('pob2:tree', (_e, version) => pob2Reply(pob2Data.treeJson(shared.config?.pob?.pobPath, String(version || ''))));
   ipcMain.handle('pob2:anoints', () => pob2Reply(pob2Data.anointRecipes(shared.config?.pob?.pobPath)));
   ipcMain.handle('pob2:gems', () => pob2Reply(pob2Data.gemsInfo(shared.config?.pob?.pobPath)));
@@ -313,7 +325,9 @@ function registerPobIpc() {
     if (!stat.isFile() || stat.size > MAX_BUILD_BYTES) throw new Error('Invalid build file');
     const xml = await fs.promises.readFile(profile.xmlPath, 'utf8');
     if (!isPobXml(xml)) throw new Error('Invalid PoB2 XML');
-    return { profile, code: pobShareCode(xml) };
+    const level = characterLevel(profile);
+    const updatedXml = buildXmlAtLevel(xml, level);
+    return { profile, code: pobShareCode(updatedXml), updated: xml !== updatedXml };
   }
   ipcMain.handle('pob:saved-build-code', async (_event, profileId) => {
     try {
@@ -325,8 +339,8 @@ function registerPobIpc() {
   });
   ipcMain.handle('pob:open-saved-build', async (event, profileId) => {
     try {
-      const { profile, code } = await readSavedPobCode(profileId);
-      const uri = profile.sourceKind === 'pobbin' ? pobBinLaunchUri(profile.sourceRef) : null;
+      const { profile, code, updated } = await readSavedPobCode(profileId);
+      const uri = !updated && profile.sourceKind === 'pobbin' ? pobBinLaunchUri(profile.sourceRef) : null;
       return { ok: true, data: await openPobWithCode(event, profile.name, code, uri) };
     } catch (error) {
       return { ok: false, error: String(error.message || error) };
@@ -388,55 +402,57 @@ function registerPobIpc() {
   ipcMain.handle('pob:list-presets', () => shared.pobWorker.listPresets());
   ipcMain.handle('pob:set-preset', (_e, opts) => shared.pobWorker.setPreset(opts && typeof opts === 'object' ? opts : {}));
   ipcMain.handle('pob:evaluate', (_e, opts) => shared.pobWorker.evaluateItem(opts && typeof opts === 'object' ? opts : {}));
-  ipcMain.handle('pob:evaluate-guide', async (_event, target, itemRaw) => {
-    const pob = shared.config?.pob;
-    const current = activeCharacterProfile(pob);
-    if (!current || !target || typeof itemRaw !== 'string' || !itemRaw.trim()) {
-      return { ok: false, code: 'NO_GUIDE', error: tr('Nenhum guia PoB2 vinculado.', 'No PoB2 guide linked.') };
-    }
-    try {
-      let guide;
-      let buildPath;
-      if (target.kind === 'mobalytics') {
-        const source = current.mobalyticsGuide;
-        const index = source?.variantIndex;
-        const variant = Number.isInteger(index) && index >= 0 ? source.variants?.[index] : null;
-        if (variant && target.url === source.url && target.variantIndex === index) {
-          if (variant.passiveCount > 0 && !variant.passives?.length) {
-            return { ok: false, code: 'MOBALYTICS_TREE_MISSING', error: tr('Guia sem os IDs das passivas.', 'Guide has no passive IDs.') };
-          }
-          const character = await buildData(current.id);
-          comparisonCache ??= createMobalyticsComparisonCache(app.getPath('temp'));
-          buildPath = await comparisonCache.buildPath({
-            profile: current, variant, pobPath: pob.pobPath,
-            buildMeta: character.ok ? character.data.meta : current.meta,
-            portuguese: tr('pt', 'en') === 'pt',
-          });
-        }
-      } else if (target.kind === 'pob' && typeof target.id === 'string' && target.id === current.guideProfileId) {
-        guide = profileFor(target.id);
-        if (guide?.id !== current.id) buildPath = guide?.xmlPath;
-      }
-      if (!buildPath) return { ok: false, code: 'NO_GUIDE', error: tr('Nenhum guia selecionado.', 'No guide selected.') };
-
-      // Keep the user's presets and overlays on the character worker.
-      guideWorker ??= new PobWorker(app.getPath('userData'), dlog);
-      return await guideWorker.evaluateItem({
-        itemRaw,
-        buildPath,
-        pobPath: pob.pobPath || undefined,
-        context: current.context || 'MAP',
-        itemSet: guide?.itemSetId || '',
-        treeSet: guide?.treeSetId || '',
-        loadout: guide?.loadoutId || '',
-      });
-    } catch (error) {
-      return { ok: false, code: error.code || 'GUIDE_EVALUATION_FAILED', error: String(error.message || error) };
-    }
-  });
+  ipcMain.handle('pob:evaluate-guide', (_event, target, itemRaw) => evaluateGuide(target, itemRaw));
   ipcMain.handle('pob:delete-xml', (_e, filePath) => shared.pobWorker.deleteManagedXml(String(filePath || '')));
   registerTraderIpc();
   registerPob2Ipc();
 }
 
-Object.assign(exports, { initPobWorker, shutdownPobWorker, registerPobIpc });
+async function evaluateGuide(target, itemRaw) {
+  const pob = shared.config?.pob;
+  const current = activeCharacterProfile(pob);
+  if (!current || !target || typeof itemRaw !== 'string' || !itemRaw.trim()) {
+    return { ok: false, code: 'NO_GUIDE', error: tr('Nenhum guia PoB2 vinculado.', 'No PoB2 guide linked.') };
+  }
+  try {
+    let guide;
+    let buildPath;
+    if (target.kind === 'mobalytics') {
+      const source = current.mobalyticsGuide;
+      const index = source?.variantIndex;
+      const variant = Number.isInteger(index) && index >= 0 ? source.variants?.[index] : null;
+      if (variant && target.url === source.url && target.variantIndex === index) {
+        if (variant.passiveCount > 0 && !variant.passives?.length) {
+          return { ok: false, code: 'MOBALYTICS_TREE_MISSING', error: tr('Guia sem os IDs das passivas.', 'Guide has no passive IDs.') };
+        }
+        const character = await buildData(current.id);
+        comparisonCache ??= createMobalyticsComparisonCache(app.getPath('temp'));
+        buildPath = await comparisonCache.buildPath({
+          profile: current, variant, pobPath: pob.pobPath,
+          buildMeta: character.ok ? character.data.meta : current.meta,
+          portuguese: tr('pt', 'en') === 'pt',
+        });
+      }
+    } else if (target.kind === 'pob' && typeof target.id === 'string' && target.id === current.guideProfileId) {
+      guide = profileFor(target.id);
+      if (guide?.id !== current.id) buildPath = guide?.xmlPath;
+    }
+    if (!buildPath) return { ok: false, code: 'NO_GUIDE', error: tr('Nenhum guia selecionado.', 'No guide selected.') };
+
+    // Keep the user's presets and overlays on the character worker.
+    guideWorker ??= new PobWorker(app.getPath('userData'), dlog);
+    return await guideWorker.evaluateItem({
+      itemRaw,
+      buildPath,
+      pobPath: pob.pobPath || undefined,
+      context: current.context || 'MAP',
+      itemSet: guide?.itemSetId || '',
+      treeSet: guide?.treeSetId || '',
+      loadout: guide?.loadoutId || '',
+    });
+  } catch (error) {
+    return { ok: false, code: error.code || 'GUIDE_EVALUATION_FAILED', error: String(error.message || error) };
+  }
+}
+
+Object.assign(exports, { initPobWorker, shutdownPobWorker, registerPobIpc, evaluateGuide });

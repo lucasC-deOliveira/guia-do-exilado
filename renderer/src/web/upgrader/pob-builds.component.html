@@ -253,8 +253,8 @@
             @if (prof.meta?.ascendClassName || prof.meta?.className) {
               <span>{{ prof.meta?.ascendClassName && prof.meta?.ascendClassName !== 'None' ? prof.meta?.ascendClassName : prof.meta?.className }}</span>
             }
-            @if (prof.meta?.level) {
-              <span>{{ 'level.char' | t }} {{ prof.meta?.level }}</span>
+            @if (pob.profileLevel(prof); as level) {
+              <span>{{ 'level.char' | t }} {{ level }}</span>
             }
           </span>
         </ng-template>

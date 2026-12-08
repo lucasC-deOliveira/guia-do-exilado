@@ -14,6 +14,19 @@ function gemKey(id) {
   return String(id || '').split('/').pop().toLowerCase();
 }
 
+function guideClass(classes, variant, sourceTitle, buildMeta) {
+  const titleWords = sourceTitle.toLowerCase().split(/[^\p{L}]+/u);
+  const ascMatches = classes.flatMap((cls) =>
+    cls.ascendancies.filter((asc) => asc.id === variant.ascendancy ||
+      (!variant.ascendancy && asc.name && titleWords.includes(asc.name.toLowerCase())))
+      .map((asc) => ({ cls, asc })),
+  );
+  const sourceClass = ascMatches.length === 1 ? ascMatches[0] : null;
+  const cls = sourceClass?.cls ?? classes.find((entry) => entry.name === buildMeta?.className);
+  const asc = sourceClass?.asc ?? cls?.ascendancies.find((entry) => entry.name === buildMeta?.ascendClassName);
+  return { cls, asc, sourceClass };
+}
+
 async function exportMobalyticsVariant({ profile, variant, pobPath, buildMeta, portuguese }) {
   const tree = pob2.treeJson(pobPath);
   const data = pob2.gemsInfo(pobPath);
@@ -24,18 +37,8 @@ async function exportMobalyticsVariant({ profile, variant, pobPath, buildMeta, p
 
   const title = variant.name;
   const guide = profile.mobalyticsGuide;
-  const sourceTitle = guide?.name || title;
-  const titleWords = sourceTitle.toLowerCase().split(/[^\p{L}]+/u);
-  const classes = tree.data.classes;
-  const ascMatches = classes.flatMap((cls) =>
-    cls.ascendancies.filter((asc) => asc.id === variant.ascendancy ||
-      (!variant.ascendancy && asc.name && titleWords.includes(asc.name.toLowerCase())))
-      .map((asc) => ({ cls, asc })),
-  );
-  const sourceClass = ascMatches.length === 1 ? ascMatches[0] : null;
-  const cls = sourceClass?.cls ?? classes.find((entry) => entry.name === buildMeta?.className);
+  const { cls, asc, sourceClass } = guideClass(tree.data.classes, variant, guide?.name || title, buildMeta);
   if (!cls) throw new Error(portuguese ? 'Não foi possível identificar a classe da build.' : 'Could not identify the build class.');
-  const asc = sourceClass?.asc ?? cls.ascendancies.find((entry) => entry.name === buildMeta?.ascendClassName);
   const level = Math.max(1, Math.min(100, Number(buildMeta?.level) || 1));
 
   const gemsByKey = new Map();
@@ -129,4 +132,4 @@ function pobShareCode(xml) {
   return zlib.deflateSync(Buffer.from(xml, 'utf8')).toString('base64url');
 }
 
-module.exports = { exportMobalyticsVariant, pobShareCode };
+module.exports = { exportMobalyticsVariant, guideClass, pobShareCode };

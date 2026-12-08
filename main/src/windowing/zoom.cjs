@@ -67,14 +67,15 @@ function priceWidth() {
 }
 
 // Zone layouts, gems and runes use plain kindZoom: their text follows the price window through overlay-type.scss.
-const CARD_SCALE = 0.9;
+const COMPARE_SCALE = 1.05;
+const COMPARE_WIDTH = 620;
 
 function compareZoom() {
-  return kindZoom('compare') * CARD_SCALE;
+  return kindZoom('compare') * COMPARE_SCALE;
 }
 
 function compareWidth() {
-  return Math.round(440 * compareZoom());
+  return Math.round(COMPARE_WIDTH * compareZoom());
 }
 
 function appZoom() {

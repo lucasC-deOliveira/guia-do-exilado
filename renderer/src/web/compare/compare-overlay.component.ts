@@ -4,6 +4,7 @@ import { I18n, TPipe } from '../i18n/i18n';
 import { ItemLangService } from '../item-check/item-lang.service';
 import { untranslatedMods } from '../../parser/item-lang';
 import { IconComponent } from '../ui/icon.component';
+import { overlayContentHeight } from '../ui/overlay-content-size';
 import { CompareResultComponent } from './compare-result.component';
 
 const KNOWN_ERRORS = new Set([
@@ -15,6 +16,8 @@ const KNOWN_ERRORS = new Set([
   'POB_BOOT_FAILED',
   'BUILD_NOT_FOUND',
   'TRANSLATION_FAILED',
+  'NO_GUIDE',
+  'MOBALYTICS_TREE_MISSING',
 ]);
 
 @Component({
@@ -47,12 +50,12 @@ export class CompareOverlayComponent implements AfterViewInit, OnDestroy {
   });
 
   protected readonly errorTitle = computed(() =>
-    this.i18n.t(this.errorCode() ? `compare.err.${this.errorCode()}.title` : 'compare.err.generic.title'),
+    this.i18n.t(this.errorCode() ? `compare.err.${this.errorCode()}.title` : this.state()?.againstGuide ? 'pob.cmp.guideResult' : 'compare.err.generic.title'),
   );
 
   // The engine's own message is English and may hold folder paths.
   protected readonly errorBody = computed(() =>
-    this.i18n.t(this.errorCode() ? `compare.err.${this.errorCode()}.body` : 'compare.err.generic.body'),
+    this.i18n.t(this.errorCode() ? `compare.err.${this.errorCode()}.body` : this.state()?.againstGuide ? 'pob.cmp.guideFailed' : 'compare.err.generic.body'),
   );
 
   constructor() {
@@ -95,7 +98,7 @@ export class CompareOverlayComponent implements AfterViewInit, OnDestroy {
     const panel = this.host.nativeElement as HTMLElement;
     this.ro = new ResizeObserver(() => {
       const el = panel.querySelector('.card') as HTMLElement | null;
-      if (el) bridge.compare.size(Math.ceil(el.getBoundingClientRect().height) + 8);
+      if (el) bridge.compare.size(overlayContentHeight(el));
     });
     this.ro.observe(panel);
   }

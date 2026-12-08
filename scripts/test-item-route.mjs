@@ -50,6 +50,11 @@ blocks.forEach((text, i) => {
 
 same(routeItem('').kind, null, 'texto vazio');
 same(routeItem('qualquer texto\ncopiado').kind, null, 'texto que não é item');
+same(routeItem('Item Class: Skill Gems\nRarity: Normal\nLightning Arrow\n--------\nLevel: 14'), {
+  kind: 'gem', lang: 'en', name: 'Lightning Arrow', support: false, level: 14, quality: 0, corrupted: false,
+}, 'gema equipada reconhecida pela classe do item');
+same(routeItem('Classe do Item: Gemas de Suporte\nGarfada\n--------').support, true, 'gema de suporte sem raridade');
+same(routeItem('Item Class: Uncut Skill Gems\nRarity: Gem\nUncut Skill Gem (Level 8)').kind, 'uncutGem', 'gema bruta conserva sua rota');
 same(routeItem('Item Class: Stackable Currency\nRarity: Currency\nExalted Orb\n--------\nStack Size: 3/20').kind, null, 'moeda comum');
 same(routeItem('Item Class: Rings\nRarity: Rare\nLiquid Band\nRuby Ring').kind, null, 'anel com "Liquid" no nome');
 

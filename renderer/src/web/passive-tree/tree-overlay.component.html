@@ -19,7 +19,7 @@
         </svg>
       </button>
       <button class="close nav" [disabled]="index() === 0" [title]="'treeov.prev' | t: { key: keys().prev }" [attr.aria-label]="'treeov.prev' | t: { key: keys().prev }" (click)="step(-1)">‹</button>
-      <span class="title">{{ title() }}</span>
+      <span class="title" [title]="buildName()">{{ title() }}</span>
       <button class="close nav" [disabled]="index() >= specs().length - 1" [title]="'treeov.next' | t: { key: keys().next }" [attr.aria-label]="'treeov.next' | t: { key: keys().next }" (click)="step(1)">›</button>
       @if (ascLabel()) {
         <button

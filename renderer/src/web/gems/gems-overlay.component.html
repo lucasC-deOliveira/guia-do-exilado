@@ -13,12 +13,63 @@
     }
   </app-overlay-topbar>
 
+  @if (itemInfoAvailable && payload()) {
+    <div class="gem-tools">
+      <button class="group-head" type="button" (click)="openItemInfo()">
+        <app-icon name="book" [size]="14" /> {{ 'gemsov.itemInfo' | t }}
+      </button>
+    </div>
+  }
+
+  @if (state() === 'ready') {
+    @if (hoveredTargets(); as targets) {
+      <section class="guide-steps" [attr.aria-label]="'gemsov.targetBuild' | t">
+        <h3>{{ 'gemsov.targetBuild' | t }}</h3>
+        @for (target of targets; track $index) {
+          <div class="target-gem">
+            <b>{{ target.name }} @if (targets.length > 1 && target.slot) { <small>· {{ target.slot }}</small> }</b>
+            <span>{{ target.level ? ('gemsov.targetLevel' | t: { level: target.level }) : ('gemsov.noTargetLevel' | t) }}</span>
+            @if (target.supports.length) {
+              <span>{{ 'gemsov.targetSupports' | t }}</span>
+              <ul>
+                @for (support of target.supports; track support) { <li>{{ support }}</li> }
+              </ul>
+            } @else {
+              <span>{{ (target.hasLinks ? 'gemsov.noTargetSupports' : 'gemsov.noTargetLinks') | t }}</span>
+            }
+          </div>
+        } @empty {
+          <span>{{ 'gemsov.noTargetGem' | t }}</span>
+        }
+      </section>
+    }
+  }
+
+  @if (state() === 'ready' && guideSteps().length) {
+    <section class="guide-steps" [attr.aria-label]="'pob.up.gear.gemSteps' | t">
+      <h3>{{ 'pob.up.gear.gemSteps' | t }}</h3>
+      <ul>
+        @for (step of guideSteps(); track $index) {
+          <li>
+            @if (step.search) {
+              <button class="group-head" [title]="'gemsov.searchGem' | t" (click)="pick(step.search)">
+                <app-icon name="search" [size]="14" /> {{ step.key | t: step.params }}
+              </button>
+            } @else {
+              {{ step.key | t: step.params }}
+            }
+          </li>
+        }
+      </ul>
+    </section>
+  }
+
   @if (state() === 'loading') {
     <p class="msg">{{ 'gemsov.loading' | t }}</p>
   } @else if (state() === 'error') {
     <p class="msg">{{ errorText() }}</p>
   } @else if (!sets().length) {
-    <p class="msg">{{ 'gemsov.empty' | t }}</p>
+    @if (!hoveredTargets()?.length) { <p class="msg">{{ 'gemsov.empty' | t }}</p> }
   } @else {
     @if (sets().length > 1) {
       <div class="sets">

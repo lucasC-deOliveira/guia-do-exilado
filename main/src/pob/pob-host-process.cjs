@@ -103,13 +103,14 @@ class HostState {
 
   _decorateBuild(raw) {
     const out = raw && typeof raw === 'object' ? { ...raw } : {};
+    if (typeof out.build?.level === 'number') out.level = out.build.level;
     if (out.metrics && !out.normalized) {
       out.normalized = normalizeMetrics(out.metrics);
     }
     return out;
   }
 
-  loadBuild({ pob_path = '', build_path = '', context = 'MAP', item_set = '', tree_set = '', loadout = '' } = {}) {
+  loadBuild({ pob_path = '', build_path = '', context = 'MAP', item_set = '', tree_set = '', loadout = '', character_level } = {}) {
     const rawBuild = String(build_path || '').trim();
     if (!rawBuild) {
       throw new PobError('NO_BUILD_LOADED', 'No PoB2 build file path was provided.');
@@ -120,7 +121,8 @@ class HostState {
     }
 
     const normCtx = normalizeContext(context);
-    const revToken = fileRevisionToken(resolvedBuild);
+    const level = Number.isInteger(character_level) && character_level >= 1 && character_level <= 100 ? character_level : null;
+    const revToken = `${fileRevisionToken(resolvedBuild)}:${level ?? 'xml'}`;
     const host = this.ensureHost(pob_path);
     const prevIdentity = `${this.buildPath}|${this.buildRevision}|${this.context}|${this.itemSet}|${this.treeSet}|${this.loadout}`;
 
@@ -128,6 +130,7 @@ class HostState {
       path: resolvedBuild,
       context: normCtx,
       revision: revToken,
+      character_level: level ?? undefined,
     });
     const reloaded = !!info?.reloaded;
 
@@ -168,7 +171,7 @@ class HostState {
     };
   }
 
-  setPreset({ context, item_set, tree_set, loadout } = {}) {
+  setPreset({ context, item_set, tree_set, loadout, character_level } = {}) {
     if (!this.host || !this.buildPath) {
       throw new PobError('NO_BUILD_LOADED', 'Load a PoB2 build before changing presets.');
     }
@@ -179,6 +182,7 @@ class HostState {
       item_set: item_set !== undefined ? String(item_set) : this.itemSet,
       tree_set: tree_set !== undefined ? String(tree_set) : this.treeSet,
       loadout: loadout !== undefined ? String(loadout) : this.loadout,
+      character_level,
     });
   }
 }
@@ -227,6 +231,7 @@ const HANDLERS = {
       item_set: params?.item_set || '',
       tree_set: params?.tree_set || '',
       loadout: params?.loadout || '',
+      character_level: params?.character_level,
     });
   },
 
@@ -243,6 +248,7 @@ const HANDLERS = {
       item_set: params?.item_set,
       tree_set: params?.tree_set,
       loadout: params?.loadout,
+      character_level: params?.character_level,
     });
   },
 
@@ -264,6 +270,7 @@ const HANDLERS = {
       item_set: itemSet,
       tree_set: treeSet,
       loadout,
+      character_level: params?.character_level,
     });
 
     const buildMeta = {

@@ -124,6 +124,7 @@ function ensureBuildFromParams(state, params = {}) {
     item_set: itemSet,
     tree_set: treeSet,
     loadout,
+    character_level: params.character_level,
   });
 }
 

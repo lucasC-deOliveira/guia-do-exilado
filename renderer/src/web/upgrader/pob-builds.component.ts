@@ -324,7 +324,8 @@ export class PobBuildsComponent implements OnInit {
     const prof = this.pob.activeProfile();
     const meta = prof?.meta;
     const cls = meta?.ascendClassName && meta.ascendClassName !== 'None' ? meta.ascendClassName : meta?.className;
-    const level = meta?.level ? `${this.i18n.t('level.char')} ${meta.level}` : '';
+    const characterLevel = prof ? this.pob.profileLevel(prof) : undefined;
+    const level = characterLevel ? `${this.i18n.t('level.char')} ${characterLevel}` : '';
     const ctx = prof ? `${this.i18n.t('pob.presets.context')}: ${this.i18n.t(prof.context === 'BOSS' ? 'pob.presets.boss' : 'pob.presets.map')}` : '';
     return [cls, level, ctx].filter(Boolean).join(' · ');
   });

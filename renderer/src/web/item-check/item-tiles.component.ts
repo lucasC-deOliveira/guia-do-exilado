@@ -32,7 +32,10 @@ export class ItemTilesComponent {
       { id: 'mods', icon: 'scroll', label: this.i18n.t('item.tile.mods'), enabled: !!modsPage },
       { id: 'craft', icon: 'hammer', label: 'Craft of Exile', enabled: true },
     ];
-    if (this.cfg.config().pob?.enabled) list.push({ id: 'upgrade', icon: 'search', label: this.i18n.t('item.tile.upgrade'), enabled: true });
+    if (this.cfg.config().pob?.enabled) {
+      list.push({ id: 'upgrade', icon: 'search', label: this.i18n.t('item.tile.upgrade'), enabled: true });
+      list.push({ id: 'guide', icon: 'target', label: this.i18n.t('item.tile.compareGuide'), enabled: true });
+    }
     return list;
   });
 
@@ -47,6 +50,10 @@ export class ItemTilesComponent {
     else if (id === 'mods') void bridge.files.openExternal(db(modifiersPage(it)) + '#ModifiersCalc');
     else if (id === 'craft') void bridge.item.craftOfExile(this.lang.translate(this.state.raw())); // Craft of Exile imports the English text
     else if (id === 'upgrade') bridge.pobTrader.openFromItem(this.lang.translate(this.state.raw())); // PoB2 reads the English text
+    else if (id === 'guide') {
+      bridge.compare.openFromItem(this.state.raw(), true);
+      return; // The comparison hides the item card once its window is ready.
+    }
     bridge.item.hide();
   }
 }

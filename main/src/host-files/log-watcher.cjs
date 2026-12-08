@@ -36,8 +36,9 @@ function parseLine(line) {
 }
 
 class LogWatcher {
-  constructor(emit) {
+  constructor(emit, onCharacterLevel = () => {}) {
     this.emit = emit;
+    this.onCharacterLevel = onCharacterLevel;
     this.file = null;
     this.offset = 0;
     this.partial = '';
@@ -93,6 +94,7 @@ class LogWatcher {
       const lines = buf.toString('utf8').split(/\r?\n/);
       let lastArea = null;
       let lastLevel = null;
+      const characterLevels = new Map();
       let loginAfterArea = false;
       for (const line of lines) {
         const ev = parseLine(line);
@@ -101,8 +103,13 @@ class LogWatcher {
           lastArea = ev;
           loginAfterArea = false;
         } else if (ev.type === 'login') loginAfterArea = true;
-        else if (ev.type === 'level' && (!this.character || ev.character.toLowerCase() === this.character)) lastLevel = ev;
+        else if (ev.type === 'level') {
+          const name = ev.character.toLowerCase();
+          characterLevels.set(name, ev);
+          if (!this.character || name === this.character) lastLevel = ev;
+        }
       }
+      for (const ev of characterLevels.values()) this.onCharacterLevel(ev);
       if (lastLevel) this.emit({ ...lastLevel, initial: true });
       if (lastArea) this.emit({ ...lastArea, initial: true });
       // Last event was a login with no area after it: the player is on the login/character selection screen.
@@ -147,6 +154,7 @@ class LogWatcher {
       for (const line of lines) {
         const ev = parseLine(line);
         if (!ev) continue;
+        if (ev.type === 'level') this.onCharacterLevel(ev);
         if ((ev.type === 'level' || ev.type === 'death') && this.character && ev.character.toLowerCase() !== this.character) continue;
         this.emit({ ...ev, initial: false });
       }

@@ -62,8 +62,9 @@ function createHudWindow() {
   shared.hudWin.setAlwaysOnTop(true, 'screen-saver');
   shared.hudWin.setVisibleOnAllWorkspaces(true);
   applyHudLock();
-  shared.hudWin.loadURL(overlays.overlayUrl('hud'));
-  shared.hudWin.webContents.on('did-finish-load', () => applyZoom(shared.hudWin));
+  const win = shared.hudWin;
+  win.webContents.on('did-finish-load', () => applyZoom(win));
+  win.loadURL(overlays.overlayUrl('hud')).catch((err) => dlog('hud: falha ao carregar', { code: err?.code || 'erro' }));
   shared.hudWin.on('closed', () => (shared.hudWin = null));
   shared.hudWin.on('resize', () => {
     const b = shared.hudWin.getBounds();

@@ -2,10 +2,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { createRequire } from 'node:module';
+import { gemProgression, mobalyticsGemGroups, pobGemGroups } from '../renderer/src/web/upgrader/gem-progression.ts';
 
 const require = createRequire(import.meta.url);
 const bd = require('../main/src/pob/pob-build-data.cjs');
 const pob2 = require('../main/src/pob/pob2-data.cjs');
+const { overlayBuildData } = require('../main/src/pob/pob-overlay-tree.cjs');
+const { hasGemGuide, linkedGuideTarget } = require('../main/src/pob/pob-profiles.cjs');
+const { recordCharacterLevel, activeCharacterLevel, buildXmlAtLevel } = require('../main/src/pob/character-progress.cjs');
 
 const root = path.resolve(import.meta.dirname, '..');
 let errors = 0;
@@ -16,7 +20,65 @@ const ok = (cond, msg) => {
 };
 const same = (a, b, msg) => ok(JSON.stringify(a) === JSON.stringify(b), `${msg}: ${JSON.stringify(a)} != ${JSON.stringify(b)}`);
 
+const gem = (name, level, support = false) => ({ name, level, support, gemId: `Metadata/Gems/${name}`, enabled: true, quality: 0 });
+const group = (...gems) => ({ label: '', enabled: true, slot: '', source: '', gems });
+const gemSet = (...groups) => pobGemGroups({ id: 1, title: '', active: true, groups });
+const currentGems = gemSet(group(gem('Ice Shot', 12)), group(gem('Herald of Ice', 7), gem('Fork', null, true)));
+const targetGems = gemSet(group(gem('Blink', 15)), group(gem('Ice Shot', 16), gem('Fork', null, true)));
+same(gemProgression(currentGems, targetGems, 'Ice Shot'), [
+  { kind: 'support', skill: 'Ice Shot', gem: 'Fork' },
+  { kind: 'level', skill: 'Ice Shot', gem: 'Ice Shot', current: 12, target: 16 },
+  { kind: 'skill', skill: 'Blink', gem: 'Blink' },
+], 'gemas do PoB: suporte no grupo certo e nível da habilidade principal');
+
+const mobaGems = mobalyticsGemGroups({
+  gems: ['Ice Shot', 'Fork'], skillGroups: [{ id: 'Ice Shot', supports: ['Fork'] }],
+}, {
+  'Ice Shot': { gameId: 'Metadata/Gems/Ice Shot', support: false },
+  Fork: { gameId: 'Metadata/Gems/Fork', support: true },
+});
+same(gemProgression(currentGems, mobaGems, 'Ice Shot'), [
+  { kind: 'support', skill: 'Ice Shot', gem: 'Fork' },
+], 'gemas do Mobalytics: recomenda o suporte sem inventar o nível');
+
 const xml = fs.readFileSync(path.join(root, 'scripts/fixtures/pob2-build-sintetica.xml'), 'utf8');
+const liveCharacter = { id: 'live', characterName: 'Test Ranger', xmlPath: 'current.xml', role: 'character' };
+const liveConfig = { activeProfileId: liveCharacter.id, profiles: [liveCharacter] };
+recordCharacterLevel({ character: 'Test Ranger', level: 8, time: '2026/12/08 10:00:00' });
+recordCharacterLevel({ character: 'Test Ranger', level: 7, time: '2026/12/08 09:55:00' });
+same(activeCharacterLevel(liveConfig, 'current.xml'), 8, 'nível recente sobrepõe o XML apenas para o personagem vinculado');
+same(activeCharacterLevel(liveConfig, 'target.xml'), undefined, 'nível do personagem não altera o guia alvo');
+same(bd.parseBuildData(buildXmlAtLevel(xml, 8)).meta.level, 8, 'exportação PoB contém o nível detectado');
+same(buildXmlAtLevel(xml, undefined), xml, 'exportação sem nível detectado preserva o XML');
+const readTree = async (id) => ({ ok: true, data: { profileId: id, name: id, ...bd.parseBuildData(xml) } });
+const character = { id: 'personagem', role: 'character', xmlPath: 'current.xml' };
+const target = { id: 'alvo', name: 'Build alvo PoB', role: 'guide', xmlPath: 'target.xml', treeSetId: '1' };
+const overlayConfig = (active = character) => ({ activeProfileId: active.id, profiles: [active, target] });
+same(hasGemGuide(overlayConfig(), character), false, 'personagem sem guia mantém a rota normal');
+same(linkedGuideTarget(overlayConfig(), character), null, 'comparação sem guia não usa o estado atual como alvo');
+same(linkedGuideTarget(overlayConfig(), { ...character, guideProfileId: target.id }), { name: target.name, target: { kind: 'pob', id: target.id } }, 'comparação seleciona o guia PoB vinculado');
+same(hasGemGuide(overlayConfig(), { ...character, guideProfileId: target.id }), true, 'guia PoB permite consultar gemas com estado atual vazio');
+same(hasGemGuide(overlayConfig(), { ...character, mobalyticsGuide: { variantIndex: 0, variants: [{ skillGroups: [{ id: 'Ice Shot', supports: ['Fork'] }] }] } }), true, 'variante Mobalytics permite consultar gemas com estado atual vazio');
+const guideTree = await overlayBuildData(overlayConfig({ ...character, guideProfileId: target.id }), readTree);
+same([guideTree.data.profileId, guideTree.data.treeSpecs.find((spec) => spec.active)?.id], ['alvo', 1], 'overlay usa o guia PoB vinculado e a árvore configurada');
+same((await overlayBuildData(overlayConfig(), readTree)).data.profileId, 'personagem', 'overlay mantém a árvore do personagem sem guia');
+same((await overlayBuildData(overlayConfig({ ...character, guideProfileId: 'ausente' }), readTree)).code, 'NO_GUIDE_BUILD', 'guia ausente não abre a árvore do personagem');
+
+const mobalytics = {
+  name: 'Deadeye', url: 'https://mobalytics.gg/poe-2/builds/test', variantIndex: 1,
+  variants: [{ name: 'Inicial', passives: [{ id: 'node1' }] }, { name: 'Final', passives: [{ id: 'node2' }] }],
+};
+same(linkedGuideTarget(overlayConfig(), { ...character, mobalyticsGuide: mobalytics }), { name: 'Final', target: { kind: 'mobalytics', url: mobalytics.url, variantIndex: 1 } }, 'comparação seleciona a variante Mobalytics ativa');
+const gameTree = {
+  treeJson: () => ({ ok: true, data: { version: 'test', classes: [{ id: 2, name: 'Ranger', ascendancies: [{ id: 'Deadeye', name: 'Deadeye' }] }] } }),
+  plannerExportData: () => ({ nodes: { 1: { skill: 1, stringId: 'node1' }, 2: { skill: 2, stringId: 'node2' } } }),
+};
+const readUnexpected = async () => { throw new Error('Unexpected PoB character read'); };
+const variantTree = await overlayBuildData(overlayConfig({ ...character, mobalyticsGuide: mobalytics }), readUnexpected, gameTree);
+same(variantTree.data.treeSpecs[0], { id: 1, title: 'Final', active: true, treeVersion: 'test', classId: 2, ascendClassId: 1, nodes: [2] }, 'overlay resolve somente as passivas da variante Mobalytics selecionada');
+const missingVariant = await overlayBuildData(overlayConfig({ ...character, mobalyticsGuide: { ...mobalytics, variantIndex: undefined } }), readUnexpected, gameTree);
+same(missingVariant.code, 'NO_GUIDE_VARIANT', 'overlay pede a seleção da variante quando necessário');
+
 ok(bd.isPobXml(xml), 'reconhece o XML do PoB2');
 ok(!bd.isPobXml('<html></html>'), 'recusa outro XML');
 

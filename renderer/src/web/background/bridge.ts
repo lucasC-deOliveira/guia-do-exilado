@@ -91,6 +91,7 @@ function browserFallback(): ExiladoBridge {
     pob: {
       status: async () => ({ state: 'idle', running: false, pid: null, pobPath: '', buildPath: '', lastError: '' }),
       onStatus: noop,
+      onCharacterLevel: noop,
       discover: async () => ({ ok: false, error: appOnly() }),
       validate: async () => ({ ok: false, error: appOnly() }),
       pickFolder: async () => null,
@@ -107,6 +108,7 @@ function browserFallback(): ExiladoBridge {
       evaluate: async () => ({ ok: false, error: appOnly() }),
       deleteXml: async () => false,
       buildData: async () => ({ ok: false, error: appOnly(), code: 'APP_ONLY' }),
+      overlayBuildData: async () => ({ ok: false, error: appOnly(), code: 'APP_ONLY' }),
     },
     pob2: {
       tree: async () => ({ ok: false, error: appOnly(), code: 'APP_ONLY' }),
@@ -136,6 +138,7 @@ function browserFallback(): ExiladoBridge {
       onKey: noop,
       size: () => {},
       pick: (search) => void navigator.clipboard?.writeText(search).catch(() => undefined),
+      itemInfo: () => {},
       close: () => {},
       dragStart: () => {},
       dragEnd: () => {},

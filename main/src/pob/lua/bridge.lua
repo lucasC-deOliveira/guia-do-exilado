@@ -1877,6 +1877,7 @@ local function build_info()
 	end
 	return {
 		build_name = build.buildName,
+		level = build.characterLevel,
 		class = class_name,
 		ascendancy = ascend_name,
 		main_skill = main_group and main_group.label or nil,
@@ -3694,6 +3695,16 @@ function M.dispatch(req)
 		local xml = read_file(params.xml_path or path)
 		local ok, err = pcall(function()
 			loadBuildFromXML(xml, path)
+			local level = params.character_level
+			if type(level) == "number" and level >= 1 and level <= 100 then
+				build.characterLevelAutoMode = false
+				build.characterLevel = level
+				build.controls.characterLevel:SetText(level)
+				build.controls.levelScalingButton.label = "Manual"
+				build.configTab:BuildModList()
+				build.modFlag = true
+				build.buildFlag = true
+			end
 			runCallback("OnFrame")
 		end)
 		if not ok then

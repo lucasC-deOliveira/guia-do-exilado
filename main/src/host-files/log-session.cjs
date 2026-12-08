@@ -7,6 +7,7 @@ const { tr } = require('../app/lang.cjs');
 const shared = require('../app/shared.cjs');
 const overlays = require('../windowing/overlays.cjs');
 const layoutWindow = require('../windowing/layout-window.cjs');
+const { recordCharacterLevel } = require('../pob/character-progress.cjs');
 
 let watcher;
 let autoDetectTimer = null;
@@ -38,6 +39,9 @@ function createWatcher() {
     }
     overlays.send(shared.mainWin, 'log:event', ev);
     shared.lastEnvKey = '';
+  }, (event) => {
+    const level = recordCharacterLevel(event);
+    if (level) overlays.send(shared.mainWin, 'pob:character-level', level);
   });
 }
 

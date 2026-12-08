@@ -5,6 +5,7 @@ import { ItemLangService } from './item-lang.service';
 import { ItemTilesComponent } from './item-tiles.component';
 import { ItemVerdictComponent } from './item-verdict.component';
 import { TPipe } from '../i18n/i18n';
+import { overlayContentHeight } from '../ui/overlay-content-size';
 
 // Only reads the clipboard.
 @Component({
@@ -39,7 +40,7 @@ export class ItemInfoComponent implements AfterViewInit, OnDestroy {
     const panel = this.host.nativeElement as HTMLElement;
     this.state.ro = new ResizeObserver(() => {
       const el = panel.querySelector('.card') as HTMLElement | null;
-      if (el) bridge.item.size(Math.ceil(el.getBoundingClientRect().height) + 8);
+      if (el) bridge.item.size(overlayContentHeight(el));
     });
     this.state.ro.observe(panel);
   }

@@ -22,7 +22,7 @@ function registerOverlayProtocol() {
 }
 
 function overlayUrl(hash, host = 'overlay') {
-  if (DEV_URL) return `${DEV_URL.replace('localhost', host === 'item' ? '[::1]' : '127.0.0.1')}/#/${hash}`;
+  if (DEV_URL) return `${process.env.ELECTRON_DEV_OVERLAY_URL || DEV_URL}/#/${hash}`;
   return `gde://${host}/index.html#/${hash}`;
 }
 

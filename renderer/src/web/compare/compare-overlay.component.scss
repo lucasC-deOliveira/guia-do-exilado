@@ -13,7 +13,8 @@
   color: var(--text);
   font-family: var(--font-body);
   font-size: var(--fs-md);
-  overflow: hidden;
+  max-height: calc(100dvh - 8px);
+  overflow: hidden auto;
 }
 
 .card.pinned {

@@ -67,13 +67,15 @@ function openCraftOfExile(text) {
 function placeItemWindow() {
   if (!shared.itemWin) return;
   const c = itemState.anchor;
-  const { bounds } = screen.getDisplayNearestPoint(c);
+  const { workArea: bounds } = screen.getDisplayNearestPoint(c);
+  const w = Math.min(itemWidth(), bounds.width - 20);
   const h = Math.min(itemState.height, bounds.height - 20);
   let x = c.x + 28;
-  if (x + itemWidth() > bounds.x + bounds.width) x = c.x - itemWidth() - 28;
+  if (x + w > bounds.x + bounds.width - 10) x = c.x - w - 28;
+  x = Math.max(bounds.x + 10, Math.min(x, bounds.x + bounds.width - w - 10));
   let y = c.y - Math.round(h / 3);
   y = Math.max(bounds.y + 10, Math.min(y, bounds.y + bounds.height - h - 10));
-  shared.itemWin.setBounds({ x: Math.round(x), y: Math.round(y), width: itemWidth(), height: h });
+  shared.itemWin.setBounds({ x: Math.round(x), y: Math.round(y), width: w, height: h });
 }
 
 let itemBooting = false;

@@ -8,6 +8,8 @@ import { TPipe } from '../i18n/i18n';
 import { IconComponent } from '../ui/icon.component';
 import { keyLabel } from '../ui/key-label';
 import { OverlayTopbarComponent } from '../ui/overlay-topbar.component';
+import { overlayContentHeight } from '../ui/overlay-content-size';
+import { gemProgression, mobalyticsGemGroups, pobGemGroups } from '../upgrader/gem-progression';
 import { DEMO_BUILD, DEMO_GEMS } from './gems-demo';
 import {
   buildSearches,
@@ -47,6 +49,12 @@ interface GroupView {
   tooLong: boolean;
 }
 
+interface GuideStepView {
+  key: string;
+  params: Record<string, string | number>;
+  search: string;
+}
+
 const PASTED_MS = 1600;
 const UNCUT_NAMES: Record<GemType, string> = { skill: 'Uncut Skill Gem', support: 'Uncut Support Gem', spirit: 'Uncut Spirit Gem' };
 
@@ -73,9 +81,11 @@ export class GemsOverlayComponent implements AfterViewInit, OnDestroy {
 
   private readonly demo = /[?&]demo=1\b/.test(location.hash);
   protected readonly payload = signal<GemsShowPayload | null>(null);
+  protected readonly itemInfoAvailable = bridge.isElectron;
   protected readonly state = signal<'loading' | 'error' | 'ready'>('loading');
   protected readonly errorText = signal('');
   private readonly build = signal<PobBuildData | null>(null);
+  private readonly guideBuild = signal<PobBuildData | null>(null);
   private readonly info = signal<Record<string, Pob2GemInfo> | null>(null);
   private readonly ptByEn = signal<Record<string, string>>({});
   protected readonly setIndex = signal(0);
@@ -89,6 +99,60 @@ export class GemsOverlayComponent implements AfterViewInit, OnDestroy {
   protected readonly set = computed(() => this.sets()[this.setIndex()]);
   protected readonly mode = computed(() => this.payload()?.mode ?? 'gem');
   private readonly uncutType = computed<GemType>(() => this.payload()?.uncut?.type ?? 'skill');
+
+  private readonly targetGroups = computed(() => {
+    const current = this.build();
+    const profile = this.pob.activeProfile();
+    if (this.demo || !current || current.profileId !== profile?.id) return undefined;
+    const mobalytics = profile.mobalyticsGuide;
+    const variant = mobalytics?.variantIndex === undefined ? undefined : mobalytics.variants?.[mobalytics.variantIndex];
+    const catalog = this.info();
+    const target = this.guideBuild();
+    if (mobalytics) return variant && catalog ? { groups: mobalyticsGemGroups(variant, catalog), hasLinks: !!variant.skillGroups?.length } : undefined;
+    const groups = target?.profileId === profile.guideProfileId ? pobGemGroups(target?.skillSets.find((entry) => entry.active)) : undefined;
+    return groups ? { groups, hasLinks: true } : undefined;
+  });
+
+  protected readonly hoveredTargets = computed(() => {
+    const target = this.targetGroups();
+    if (this.mode() !== 'gem' || !target) return undefined;
+    const inspected = this.candidates();
+    const direct = target.groups.map((group) => ({
+      group, rank: Math.max(0, ...inspected.map((name) => matchRank(group.skill.name, name))),
+    }));
+    const strongest = Math.max(0, ...direct.map(({ rank }) => rank));
+    const matching = strongest ? direct.filter(({ rank }) => rank === strongest).map(({ group }) => group) : [];
+    return matching.map(({ skill, supports, slot }) => ({
+      name: this.gameName(skill.name), level: skill.level, slot,
+      supports: [...new Set(supports.map((support) => this.gameName(support.name)))],
+      hasLinks: target.hasLinks,
+    }));
+  });
+
+  protected readonly guideSteps = computed(() => {
+    const uncut = this.payload()?.uncut;
+    if (!uncut) return [];
+    const set = this.set() ?? this.build()?.skillSets.find((entry) => entry.active);
+    const currentGroups = pobGemGroups(set);
+    const targetGroups = this.targetGroups()?.groups;
+    if (!currentGroups || !targetGroups) return [];
+    return gemProgression(currentGroups, targetGroups, '').filter((step) => {
+      const info = this.infoOf(step.gem);
+      if (!info || gemTypeOf({ name: step.gem, support: step.kind === 'support' }, info) !== uncut.type) return false;
+      const level = uncut.level;
+      return level == null || (info.tier <= level && (step.kind !== 'level' || step.current < level));
+    }).slice(0, 3).map((step): GuideStepView => {
+      const gem = this.gameName(step.gem);
+      const search = buildSearches([gem]).searches[0] ?? '';
+      if (step.kind === 'level') {
+        if (uncut?.level && uncut.level < step.target) {
+          return { key: 'gemsov.guideLevelPartial', params: { gem, level: uncut.level, target: step.target }, search };
+        }
+        return { key: 'pob.up.gear.gemLevel', params: { gem, current: step.current, target: step.target }, search };
+      }
+      return { key: step.kind === 'support' ? 'pob.up.gear.gemSupport' : 'pob.up.gear.gemSkill', params: { gem, skill: this.gameName(step.skill) }, search };
+    });
+  });
 
   private readonly infoOf = (name: string): Pob2GemInfo | null => this.info()?.[name] ?? null;
   private readonly nameMode = computed(() => this.data.namesMode());
@@ -176,7 +240,7 @@ export class GemsOverlayComponent implements AfterViewInit, OnDestroy {
     const p = this.payload();
     if (!card || !p || this.state() === 'loading') return;
     const r = card.getBoundingClientRect();
-    bridge.gems.size(Math.ceil(r.width) + 8, Math.ceil(r.height) + 8, p.token);
+    bridge.gems.size(Math.ceil(r.width) + 8, overlayContentHeight(card), p.token);
   }
 
   // Reads the active build again: the player may have changed it.
@@ -190,6 +254,7 @@ export class GemsOverlayComponent implements AfterViewInit, OnDestroy {
     if (seq !== this.loadSeq) return;
     if (!build.ok) return this.fail(build.code);
     this.build.set(build.data);
+    this.guideBuild.set(null);
     // The gem setup works without gem types (no colours); uncut gems need them.
     if (!info.ok && p.mode === 'uncut') return this.fail(info.code);
     if (info.ok) this.info.set(info.data);
@@ -198,6 +263,14 @@ export class GemsOverlayComponent implements AfterViewInit, OnDestroy {
     this.setIndex.set(p.mode === 'gem' ? initialSet(sets, this.found().hits) : active);
     this.state.set('ready');
     this.afterRender();
+    const profile = this.pob.activeProfile();
+    const guideId = profile?.id === build.data.profileId && !profile.mobalyticsGuide ? profile.guideProfileId : undefined;
+    if (this.demo || !guideId) return;
+    const guide = await this.pob.buildData(guideId).catch(() => null);
+    if (seq === this.loadSeq && guide?.ok) {
+      this.guideBuild.set(guide.data);
+      this.afterRender();
+    }
   }
 
   private fail(code: string | undefined): void {
@@ -281,6 +354,11 @@ export class GemsOverlayComponent implements AfterViewInit, OnDestroy {
     this.pasted.set(true);
     if (this.pastedTimer) clearTimeout(this.pastedTimer);
     this.pastedTimer = setTimeout(() => this.pasted.set(false), PASTED_MS);
+  }
+
+  protected openItemInfo(): void {
+    const payload = this.payload();
+    if (payload) bridge.gems.itemInfo(payload.token);
   }
 
   protected close(): void {

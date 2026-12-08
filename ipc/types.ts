@@ -211,11 +211,13 @@ export interface CompareOverlayState {
   pinned?: boolean;
   seq?: number;
   translate?: boolean;
+  againstGuide?: boolean;
 }
 
 export interface ExiladoPobApi {
   status(): Promise<PobWorkerStatus>;
   onStatus(cb: (s: PobWorkerStatus) => void): Unsub;
+  onCharacterLevel(cb: (event: { character: string; level: number }) => void): Unsub;
   discover(savedPath?: string): Promise<PobReply<PobDiscoveryData>>;
   validate(pobPath: string): Promise<PobReply<PobValidationData>>;
   pickFolder(): Promise<string | null>;
@@ -239,6 +241,7 @@ export interface ExiladoPobApi {
   deleteXml(filePath: string): Promise<boolean>;
   // Missing id = active build. Codes: NO_BUILD, INVALID_XML, READ_FAILED.
   buildData(profileId?: string): Promise<PobReply<PobBuildData>>;
+  overlayBuildData(): Promise<PobReply<Pick<PobBuildData, 'profileId' | 'name' | 'treeSpecs'> & { missingPassives?: number }>>;
 }
 
 export interface PobGemData {
@@ -653,7 +656,7 @@ export interface ExiladoCompareApi {
   pin(pinned: boolean): void;
   dragStart(): void;
   dragEnd(): void;
-  openFromItem(text: string): void;
+  openFromItem(text: string, againstGuide?: boolean): void;
   translated(seq: number, text: string | null): void;
 }
 
@@ -859,6 +862,7 @@ export interface ExiladoGemsApi {
   size(width: number, height: number, token: number): void;
   // One click = one Ctrl+F + Ctrl+V.
   pick(search: string): void;
+  itemInfo(token: number): void;
   close(): void;
   dragStart(): void;
   dragEnd(): void;

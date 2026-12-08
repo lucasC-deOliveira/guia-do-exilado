@@ -3,7 +3,8 @@
     <div class="topbar" [class.dragging]="dragging()" (mousedown)="barDown($event)">
       <span class="tb-title">
         <app-icon name="swords" [size]="13" />
-        <span class="tb-name">{{ st.profileName || ('compare.title' | t) }}</span>
+        <span class="tb-name">{{ st.profileName || ((st.againstGuide ? 'pob.cmp.guideResult' : 'compare.title') | t) }}</span>
+        @if (st.againstGuide && st.profileName) { <span class="tb-ctx">{{ 'pob.cmp.guideResult' | t }}</span> }
         @if (st.context) {
           <span class="tb-ctx">{{ (st.context === 'BOSS' ? 'compare.ctx.boss' : 'compare.ctx.map') | t }}</span>
         }
@@ -18,7 +19,7 @@
       @case ('loading') {
         <div class="state">
           <span class="spinner"></span>
-          <p>{{ 'compare.loading' | t }}</p>
+          <p>{{ (st.againstGuide ? 'pob.cmp.guideLoading' : 'compare.loading') | t }}</p>
         </div>
       }
 

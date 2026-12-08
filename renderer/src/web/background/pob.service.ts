@@ -1,4 +1,4 @@
-import { Injectable, OnDestroy, computed, inject, signal } from '@angular/core';
+import { Injectable, OnDestroy, computed, effect, inject, signal, untracked } from '@angular/core';
 import {
   bridge,
   type AnointRecipe,
@@ -15,7 +15,7 @@ import {
 } from './bridge';
 import { ConfigService } from './config.service';
 import { withGuideLink } from './guide-link';
-import { cleanCharacterName, findCharacterProfile, saveCharacterSnapshot } from './pob-character';
+import { characterKey, cleanCharacterName, findCharacterProfile, saveCharacterSnapshot } from './pob-character';
 import { I18n } from '../i18n/i18n';
 import { ItemLangService } from '../item-check/item-lang.service';
 import type { MobalyticsGuide, PobBuildProfile, PobContext } from './models';
@@ -26,6 +26,8 @@ export class PobService implements OnDestroy {
   private i18n = inject(I18n);
   private lang = inject(ItemLangService);
   private unsubStatus: (() => void) | null = null;
+  private unsubLevel: (() => void) | null = null;
+  private readonly characterLevels = signal<ReadonlyMap<string, number>>(new Map());
 
   readonly workerStatus = signal<PobWorkerStatus>({
     state: 'idle',
@@ -65,12 +67,32 @@ export class PobService implements OnDestroy {
   constructor() {
     if (bridge.isElectron) {
       this.unsubStatus = bridge.pob.onStatus((st) => this.workerStatus.set(st));
+      this.unsubLevel = bridge.pob.onCharacterLevel?.(({ character, level }) => {
+        this.characterLevels.update((levels) => new Map(levels).set(characterKey(character), level));
+      }) ?? null;
       void bridge.pob.status().then((st) => this.workerStatus.set(st));
     }
+    let lastReload = '';
+    effect(() => {
+      const profile = this.activeProfile();
+      const level = this.characterLevels().get(characterKey(profile?.characterName));
+      const build = this.loadedBuild();
+      if (!profile || !level || !build || this.busy() || build.build.level === level) return;
+      const reloadKey = JSON.stringify([profile.id, profile.xmlPath, level]);
+      if (reloadKey === lastReload) return;
+      lastReload = reloadKey;
+      untracked(() => void this.loadActiveProfile());
+    });
   }
 
   ngOnDestroy(): void {
     this.unsubStatus?.();
+    this.unsubLevel?.();
+  }
+
+  profileLevel(profile: PobBuildProfile): string | number | undefined {
+    const loaded = profile.id === this.activeProfile()?.id ? this.loadedBuild()?.build.level : undefined;
+    return (profile.role === 'guide' ? undefined : this.characterLevels().get(characterKey(profile.characterName))) ?? loaded ?? profile.meta?.level;
   }
 
   clearError(): void {

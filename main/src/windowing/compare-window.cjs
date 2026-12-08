@@ -2,7 +2,7 @@
 const { BrowserWindow, screen, ipcMain } = require('electron');
 const { foregroundInfo, copyItemForPrice, copyDeadline, COPY_WAIT_MS, isKeyDown } = require('../app/win32.cjs');
 const shared = require('../app/shared.cjs');
-const { activeCharacterProfile } = require('../pob/pob-profiles.cjs');
+const { activeCharacterProfile, linkedGuideTarget } = require('../pob/pob-profiles.cjs');
 const { dlog } = require('../app/debug-log.cjs');
 const { DRAG_MS, PRELOAD } = require('../app/constants.cjs');
 const { tr } = require('../app/lang.cjs');
@@ -65,7 +65,7 @@ function placeCompareWindow(keepTop = false) {
   if (!shared.compareWin || shared.compareWin.isDestroyed()) return;
   const c = compareState.anchor;
   const { bounds } = screen.getDisplayNearestPoint(c);
-  const w = compareWidth();
+  const w = Math.min(compareWidth(), bounds.width - 16);
   const h = Math.min(compareState.height, bounds.height - 16);
   let x;
   let y;
@@ -147,11 +147,12 @@ function askTranslation(seq, emit) {
   });
 }
 
-async function showCompare(text) {
+async function showCompare(text, againstGuide = false) {
   if (!(await openCompareCard())) return;
   const mySeq = ++compareState.seq;
   const prof = resolveActivePobProfile();
-  const base = { raw: text, profileName: prof?.name || '', context: prof?.context || 'MAP', seq: mySeq };
+  const guide = againstGuide ? linkedGuideTarget(shared.config?.pob, prof) : null;
+  const base = { raw: text, profileName: againstGuide ? guide?.name || '' : prof?.name || '', context: prof?.context || 'MAP', seq: mySeq, againstGuide };
   const emit = (extra) => emitCompareState({ ...base, pinned: compareState.pinned, ...extra });
 
   emit({ status: 'loading' });
@@ -159,6 +160,7 @@ async function showCompare(text) {
   shared.compareWin.showInactive();
   startCompareWatch();
 
+  if (againstGuide && !guide) return emit({ status: 'error', code: 'NO_GUIDE' });
   if (!prof?.xmlPath) return emit({ status: 'no-build', profileName: '', context: 'MAP' });
   let evalText = text;
   if (isPtItem(text)) {
@@ -169,7 +171,9 @@ async function showCompare(text) {
     }
     evalText = translated;
   }
-  const res = await evaluateWithProfile(evalText, prof);
+  const res = guide
+    ? await require('../pob/pob-ipc.cjs').evaluateGuide(guide.target, evalText)
+    : await evaluateWithProfile(evalText, prof);
   if (compareState.seq !== mySeq || !compareState.visible) return;
   compareState.readyAt = Date.now();
   if (res.ok) emit({ status: 'ready', data: res.data });
@@ -309,7 +313,11 @@ function registerCompareIpc() {
     if (!wait || wait.seq !== seq || e.sender !== shared.compareWin?.webContents) return;
     wait.finish(typeof text === 'string' && text.trim() && text.length <= MAX_ITEM_TEXT ? text : null);
   });
-  ipcMain.on('compare:open-from-item', (_e, text) => void showCompare(String(text ?? '')));
+  ipcMain.on('compare:open-from-item', (event, text, againstGuide) => {
+    if (againstGuide === true && event.sender !== shared.itemWin?.webContents) return;
+    if (typeof text !== 'string' || !text.trim() || text.length > MAX_ITEM_TEXT) return;
+    void showCompare(text, againstGuide === true).catch((err) => dlog('comparar: erro', { msg: err.message }));
+  });
 }
 
 function isCompareVisible() {

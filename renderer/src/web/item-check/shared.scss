@@ -8,7 +8,8 @@
   color: #f3ede4;
   font-family: var(--font-body);
   font-size: 21px;
-  overflow: hidden;
+  max-height: calc(100dvh - 8px);
+  overflow: hidden auto;
 }
 
 .card::before {

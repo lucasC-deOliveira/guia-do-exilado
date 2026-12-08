@@ -101,6 +101,7 @@ const UNCUT_CLASS = [
   [/^Uncut Support Gems$|^Gemas de (?:Reforço|Suporte) Brutas$/i, 'support'],
   [/^Uncut Spirit Gems$|^Gemas Espirituais Brutas$/i, 'spirit'],
 ];
+const CUT_GEM_CLASS = /^(?:(?:Skill|Support|Spirit) Gems|Gemas (?:de Habilidade|de Reforço|de Suporte|Espirituais))$/i;
 
 function uncutType(cls) {
   for (const [re, type] of UNCUT_CLASS) if (re.test(cls)) return type;
@@ -151,9 +152,9 @@ function routeRelic(it) {
 function routeItem(text) {
   const it = splitItem(text);
   if (!it.cls) return { kind: null };
-  if (/^(?:Gem|Gema)$/i.test(it.rarity)) return routeGem(it);
   const uncut = uncutType(it.cls);
   if (uncut) return routeUncut(it, uncut);
+  if (/^(?:Gem|Gema)$/i.test(it.rarity) || (it.names.length && CUT_GEM_CLASS.test(it.cls))) return routeGem(it);
   if (/^(?:Relics|Relíquias)$/i.test(it.cls)) return routeRelic(it);
   const found = /^(?:Stackable Currency|Moedas Empilháveis)$/i.test(it.cls) ? emotionOf(it.names[0] || '') : null;
   if (found) return routeEmotion(it, found);

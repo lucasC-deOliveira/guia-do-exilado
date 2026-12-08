@@ -23,10 +23,11 @@ const HEAVY_METHODS = new Set([
 const STDERR_TAIL_LIMIT = 50;
 
 class PobWorker {
-  constructor(userDataDir, log = () => {}, onStatus = () => {}) {
+  constructor(userDataDir, log = () => {}, onStatus = () => {}, resolveCharacterLevel = () => undefined) {
     this.userDataDir = String(userDataDir || '');
     this.log = typeof log === 'function' ? log : () => {};
     this.onStatus = typeof onStatus === 'function' ? onStatus : () => {};
+    this.resolveCharacterLevel = resolveCharacterLevel;
     this.proc = null;
     this._alive = false;
     this.reqId = 0;
@@ -221,7 +222,8 @@ class PobWorker {
       }
 
       const id = ++this.reqId;
-      const payload = { id, method, params: params || {} };
+      const characterLevel = HEAVY_METHODS.has(method) ? this.resolveCharacterLevel(params.build_path || this.buildPath) : undefined;
+      const payload = { id, method, params: { ...params, character_level: characterLevel } };
 
       const reply = await new Promise((resolve) => {
         const timer = setTimeout(() => {

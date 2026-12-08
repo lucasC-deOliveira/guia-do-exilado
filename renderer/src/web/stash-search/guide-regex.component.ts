@@ -1,9 +1,11 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, signal } from '@angular/core';
 import { bridge } from '../background/bridge';
+import { ConfigService } from '../background/config.service';
 import { DataService } from '../background/data.service';
 import { PobService } from '../background/pob.service';
 import { slotLabel } from '../compare/compare-text';
 import { I18n, TPipe } from '../i18n/i18n';
+import { keyLabel } from '../ui/key-label';
 import { SelectComponent } from '../ui/select.component';
 import { BASE_CLASSES } from './base-classes';
 import { guideBaseRegex, guideUniqueRegex } from './guide-regex';
@@ -58,6 +60,9 @@ interface GuideItem {
               @if (row.search; as search) {
                 <div class="controls">
                   <button class="btn primary" [disabled]="search.over" (click)="copy(row.index, search.text)">{{ 'regex.copy' | t }}</button>
+                  <button class="btn" [disabled]="search.over" (click)="favorite(row.index)">
+                    {{ (quickKey() ? 'regex.saved.addF6' : 'regex.saveAndFav') | t: { key: quickKey() } }}
+                  </button>
                   @if (notice(); as status) {
                     @if (status.index === row.index) { <span role="status">{{ status.message | t }}</span> }
                   }
@@ -101,23 +106,43 @@ interface GuideItem {
 })
 export class GuideRegexComponent {
   private readonly pob = inject(PobService);
+  private readonly cfg = inject(ConfigService);
   private readonly data = inject(DataService);
   private readonly store = inject(ModRegexStore);
   private readonly i18n = inject(I18n);
   private readonly revision = signal(0);
   private readonly modSelections = signal<ReadonlyMap<number, ReadonlySet<string>>>(new Map());
   private readonly minimums = signal<ReadonlyMap<number, ReadonlyMap<string, number>>>(new Map());
+  private readonly pobPath = computed(() => this.pob.pobConfig().pobPath);
 
   protected readonly source = computed(() => {
     const current = this.pob.activeProfile();
     if (current?.mobalyticsGuide) {
       const guide = current.mobalyticsGuide;
       const variant = guide.variantIndex === undefined ? undefined : guide.variants?.[guide.variantIndex];
-      return { label: variant ? `${guide.name} · ${variant.name}` : guide.name, variant, pickVariant: !variant && !!guide.variants?.length };
+      return {
+        key: [current.id, guide.url, guide.variantIndex],
+        label: variant ? `${guide.name} · ${variant.name}` : guide.name,
+        items: variant?.items ?? [],
+        pickVariant: !variant && !!guide.variants?.length,
+      };
     }
     const profile = this.pob.guideProfiles().find((guide) => guide.id === current?.guideProfileId && guide.xmlPath);
-    return profile ? { label: profile.name, profile } : null;
-  });
+    if (!profile) return null;
+    return {
+      key: [current?.id, profile.id, profile.itemSetId, profile.loadoutId],
+      label: profile.name,
+      buildOptions: {
+        buildPath: profile.xmlPath,
+        pobPath: this.pobPath() || undefined,
+        context: profile.context,
+        itemSet: profile.itemSetId || '',
+        treeSet: profile.treeSetId || '',
+        loadout: profile.loadoutId || '',
+      },
+    };
+    // Saving a favorite clones the config, including unchanged profiles and variants.
+  }, { equal: (previous, next) => JSON.stringify(previous) === JSON.stringify(next) });
 
   protected readonly items = signal<GuideItem[]>([]);
   protected readonly loading = signal(false);
@@ -125,6 +150,7 @@ export class GuideRegexComponent {
   protected readonly selected = signal<number | null>(null);
   protected readonly notice = signal<{ index: number; message: string } | null>(null);
   protected readonly wholeBuild = signal(false);
+  protected readonly quickKey = computed(() => keyLabel(this.cfg.config().hotkeys.regexMenu));
 
   protected readonly options = computed(() => this.items().map((item, index) => ({
     value: index,
@@ -166,20 +192,12 @@ export class GuideRegexComponent {
       this.minimums.set(new Map());
       this.loading.set(false);
       this.failed.set(false);
-      this.items.set(source && 'variant' in source ? (source.variant?.items ?? []).filter((item) => item.uniqueName || item.baseName) : []);
-      if (!source || !('profile' in source) || !source.profile) return;
-      const profile = source.profile;
+      this.items.set((source?.items ?? []).filter((item) => item.uniqueName || item.baseName));
+      if (!source?.buildOptions) return;
       let current = true;
       onCleanup(() => { current = false; });
       this.loading.set(true);
-      void bridge.pobTrader.getMeta({
-        buildPath: profile.xmlPath,
-        pobPath: this.pob.pobConfig().pobPath || undefined,
-        context: profile.context,
-        itemSet: profile.itemSetId || '',
-        treeSet: profile.treeSetId || '',
-        loadout: profile.loadoutId || '',
-      }).then((result) => {
+      void bridge.pobTrader.getMeta(source.buildOptions).then((result) => {
         if (!current) return;
         if (!result.ok) {
           this.failed.set(true);
@@ -237,6 +255,25 @@ export class GuideRegexComponent {
     const copied = await bridge.clipboard.write(text).catch(() => false);
     if (this.items() === items && this.results().some((row) => row.index === index && row.search?.text === text)) {
       this.notice.set({ index, message: copied ? 'regex.copied' : 'regex.copyFail' });
+    }
+  }
+
+  protected async favorite(index: number): Promise<void> {
+    const source = this.source();
+    const items = this.items();
+    const row = this.results().find((result) => result.index === index);
+    const search = row?.search;
+    if (!source || !row || !search?.text || search.over) return;
+    const item = items[index];
+    const id = `guide:${JSON.stringify([...source.key, item.slot, item.uniqueName || item.baseName, index, this.data.namesMode()])}`;
+    const category = this.i18n.t('regex.guide.title');
+    const saved = await this.cfg.update((config) => {
+      const old = config.regex.saved.find((entry) => entry.id === id);
+      const favorite = { ...old, id, name: old?.name || row.label, category: old?.category || category, variants: [search.text], fav: true };
+      return { ...config, regex: { ...config.regex, saved: [favorite, ...config.regex.saved.filter((entry) => entry.id !== id)] } };
+    }).catch(() => false);
+    if (this.items() === items && this.results().some((result) => result.index === index && result.search?.text === search.text)) {
+      this.notice.set({ index, message: saved ? 'regex.guide.favorited' : 'regex.guide.favoriteFailed' });
     }
   }
 }

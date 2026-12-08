@@ -105,8 +105,22 @@
           } @else {
             <p class="hint" role="status">{{ 'pob.up.gear.matches' | t }}</p>
           }
-          @if (comparison.missingGems?.length) {
-            <p class="hint">{{ 'pob.up.gear.gems' | t }} {{ comparison.missingGems?.join(', ') }}</p>
+          @if (comparison.gemSteps?.length || comparison.missingGems?.length) {
+            <h4>{{ 'pob.up.gear.gemSteps' | t }}</h4>
+            <ul class="gear-list">
+              @for (step of comparison.gemSteps; track step) {
+                <li>
+                  @switch (step.kind) {
+                    @case ('skill') { {{ 'pob.up.gear.gemSkill' | t: { gem: itemName(step.gem) } }} }
+                    @case ('support') { {{ 'pob.up.gear.gemSupport' | t: { gem: itemName(step.gem), skill: itemName(step.skill) } }} }
+                    @case ('level') { {{ 'pob.up.gear.gemLevel' | t: { gem: itemName(step.gem), current: step.current, target: step.target } }} }
+                  }
+                </li>
+              }
+            </ul>
+            @if (comparison.missingGems?.length) {
+              <p class="hint">{{ 'pob.up.gear.gems' | t }} {{ comparison.missingGems?.join(', ') }}</p>
+            }
           }
           @if (comparison.missingPassives) {
             <p class="hint">{{ 'pob.up.gear.passives' | t: { n: comparison.missingPassives } }}</p>

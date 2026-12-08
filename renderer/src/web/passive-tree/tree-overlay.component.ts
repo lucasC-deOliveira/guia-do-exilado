@@ -35,6 +35,10 @@ const ARROWS: Partial<Record<TreeKey, Point>> = {
 
 function messageKey(code: string | undefined): string | null {
   if (code === 'NO_BUILD') return 'pob2.noBuild';
+  if (code === 'NO_GUIDE_BUILD') return 'treeov.noGuide';
+  if (code === 'NO_GUIDE_VARIANT') return 'treeov.noVariant';
+  if (code === 'NO_GUIDE_PASSIVES') return 'treeov.noGuidePassives';
+  if (code === 'NO_GUIDE_PASSIVE_MATCHES') return 'treeov.noGuideMatches';
   if (code === 'POB2_MISSING') return 'pob2.missing';
   if (code === 'APP_ONLY') return 'pob2.appOnly';
   if (code === 'POB2_NO_TREE' || code === 'POB2_READ_FAILED') return 'pob2.readFailed';
@@ -78,6 +82,8 @@ export class TreeOverlayComponent implements AfterViewInit, OnDestroy {
   protected readonly index = signal(0);
   private readonly tree = signal<Pob2Tree | null>(null);
   protected readonly loading = signal(true);
+  protected readonly buildName = signal('');
+  private readonly missingPassives = signal(0);
   private readonly errorKey = signal<string | null>(null);
   private readonly errorText = signal('');
   protected readonly ascView = signal(false);
@@ -145,6 +151,7 @@ export class TreeOverlayComponent implements AfterViewInit, OnDestroy {
     const sc = this.scene();
     if (this.ascView() && !sc?.nodes.some((n) => n.kind !== 'start')) return this.i18n.t('treeov.noAsc', { name: this.ascLabel() });
     if (sc && sc.nodes.length <= 1) return this.i18n.t('treeov.empty');
+    if (this.missingPassives()) return this.i18n.t('treeov.partial', { n: this.missingPassives() });
     return '';
   });
 
@@ -235,13 +242,23 @@ export class TreeOverlayComponent implements AfterViewInit, OnDestroy {
     this.errorKey.set(null);
     this.errorText.set('');
     if (this.demo) return this.loadDemo(seq);
-    const res = await this.pob.buildData();
+    this.loading.set(true);
+    this.tree.set(null);
+    const res = await bridge.pob.overlayBuildData().catch(() => ({ ok: false as const, code: 'POB2_READ_FAILED', error: '' }));
     if (seq !== this.loadSeq) return;
-    if (!res.ok) return this.fail(messageKey(res.code), res.error);
+    if (!res.ok || !res.data.treeSpecs.length) {
+      this.specs.set([]);
+      this.index.set(0);
+      this.buildName.set('');
+      this.missingPassives.set(0);
+      return res.ok ? this.fail('treeov.noTrees', '') : this.fail(messageKey(res.code), res.error);
+    }
     const specs = res.data.treeSpecs;
-    if (!specs.length) return this.fail('treeov.noTrees', '');
-    const keep = res.data.profileId === this.profileId && specs.length === this.specs().length;
+    const previous = this.specs();
+    const keep = res.data.profileId === this.profileId && specs.length === previous.length && startIndex(specs) === startIndex(previous);
     this.profileId = res.data.profileId;
+    this.buildName.set(res.data.name);
+    this.missingPassives.set(res.data.missingPassives ?? 0);
     this.specs.set(specs);
     if (!keep) this.index.set(startIndex(specs));
     await this.loadTree(seq);
@@ -266,6 +283,7 @@ export class TreeOverlayComponent implements AfterViewInit, OnDestroy {
       this.loading.set(false);
       return;
     }
+    this.tree.set(null);
     this.loading.set(true);
     const res = await this.pob.pob2Tree(version);
     if (seq !== this.loadSeq) return;
@@ -292,6 +310,7 @@ export class TreeOverlayComponent implements AfterViewInit, OnDestroy {
   }
 
   protected step(dir: number): void {
+    if (this.loading()) return;
     const next = stepIndex(this.index(), dir, this.specs().length);
     if (next === this.index()) return;
     this.index.set(next);

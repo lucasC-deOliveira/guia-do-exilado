@@ -5,7 +5,7 @@ const { BrowserWindow, screen, ipcMain } = require('electron');
 const { foregroundInfo, isKeyDown } = require('../app/win32.cjs');
 const shared = require('../app/shared.cjs');
 const { dlog } = require('../app/debug-log.cjs');
-const { PRELOAD } = require('../app/constants.cjs');
+const { DEV_URL, PRELOAD } = require('../app/constants.cjs');
 const { applyZoom } = require('./zoom.cjs');
 const { gameBounds } = require('./game-place.cjs');
 const overlays = require('./overlays.cjs');
@@ -74,14 +74,15 @@ function createTreeWindow() {
   shared.treeWin.setAlwaysOnTop(true, 'screen-saver');
   shared.treeWin.setIgnoreMouseEvents(true);
   // Own origin: Chromium zoom is per origin.
-  shared.treeWin.loadURL(overlays.overlayUrl('tree', 'tree'));
-  shared.treeWin.webContents.on('did-finish-load', () => applyZoom(shared.treeWin));
-  shared.treeWin.on('closed', () => {
+  const win = shared.treeWin;
+  win.webContents.on('did-finish-load', () => applyZoom(win));
+  win.on('closed', () => {
     shared.treeWin = null;
     treeState.visible = false;
     treeState.away = false;
     stopTreeKeys();
   });
+  return win;
 }
 
 function treeBounds() {
@@ -131,8 +132,16 @@ async function openTree() {
     treeState.booting = true;
     let ok = false;
     try {
-      if (!shared.treeWin) createTreeWindow();
-      ok = await overlays.whenOverlayReady(shared.treeWin, '.tree-root');
+      const win = shared.treeWin ?? createTreeWindow();
+      const url = overlays.overlayUrl('tree', 'tree');
+      try {
+        await win.loadURL(url);
+      } catch (err) {
+        const fallback = overlays.rendererUrl('tree');
+        if (!DEV_URL || fallback === url || win.isDestroyed()) throw err;
+        await win.loadURL(fallback);
+      }
+      ok = await overlays.whenOverlayReady(win, '.tree-root');
     } finally {
       treeState.booting = false;
     }

@@ -21,6 +21,7 @@ import { I18n, TPipe } from '../i18n/i18n';
 import { WaystoneTradeService } from '../map-check/waystone-trade.service';
 import { DEFAULT_WEIGHTS, MAX_PAGES, PobUpgradeStore } from './pob-upgrade.store';
 import { guideSimilarity } from './guide-similarity';
+import { gemProgression, mobalyticsGemGroups, pobGemGroups, type GemStep } from './gem-progression';
 import { IconComponent } from '../ui/icon.component';
 import { SelectComponent, type SelectOption } from '../ui/select.component';
 
@@ -126,6 +127,7 @@ export class PobUpgradeComponent implements OnInit, OnDestroy {
     key: string;
     slots: GearDifference[];
     missingGems?: string[];
+    gemSteps?: GemStep[];
     missingPassives?: number;
     failed?: boolean;
   } | null>(null);
@@ -210,10 +212,13 @@ export class PobUpgradeComponent implements OnInit, OnDestroy {
     const [build, gemInfo] = await Promise.all([this.pob.buildData(current.id), this.pob.gemsInfo()]);
     if (key !== this.gearKey()) return;
     let missingGems: string[] | undefined;
+    let gemSteps: GemStep[] | undefined;
     if (build.ok && build.data.profileId === current.id && gemInfo.ok) {
       const id = actual.data.build_meta.active_skill_set_id;
       const set = build.data.skillSets.find((entry) => id === undefined ? entry.active : entry.id === id);
-      if (set) {
+      const groups = pobGemGroups(set);
+      if (groups) gemSteps = gemProgression(groups, mobalyticsGemGroups(variant, gemInfo.data), actual.data.build_meta.main_skill);
+      if (set && !variant.skillGroups?.length) {
         const names = new Map(Object.entries(gemInfo.data).map(([name, gem]) => [this.gemKey(gem.gameId || ''), name]));
         const equipped = new Set(set.groups.filter((group) => group.enabled).flatMap((group) =>
           group.gems.filter((gem) => gem.enabled).flatMap((gem) => [gem.name, this.gemKey(gem.gemId)]),
@@ -221,11 +226,11 @@ export class PobUpgradeComponent implements OnInit, OnDestroy {
         missingGems = [...new Set(variant.gems.flatMap((gem) => {
           const id = this.gemKey(gem);
           const name = names.get(id);
-          return name && !equipped.has(id) && !equipped.has(name) ? [name] : [];
+          return name && gemInfo.data[name].support && !equipped.has(id) && !equipped.has(name) ? [name] : [];
         }))];
       }
     }
-    this.gearComparison.set({ key, slots, missingGems });
+    this.gearComparison.set({ key, slots, missingGems, gemSteps });
   }
 
   private gemKey(id: string): string {
@@ -237,17 +242,13 @@ export class PobUpgradeComponent implements OnInit, OnDestroy {
     guide: PobBuildData,
     currentMeta: PobTraderMetaData['build_meta'],
     guideMeta: PobTraderMetaData['build_meta'],
-  ): { missingGems?: string[]; missingPassives?: number } {
-    const activeGems = (build: PobBuildData, id?: number) => {
-      const set = build.skillSets.find((entry) => id === undefined ? entry.active : entry.id === id);
-      return set?.groups.filter((group) => group.enabled && !group.source)
-        .flatMap((group) => group.gems.filter((gem) => gem.enabled && gem.name));
-    };
+  ): { gemSteps?: GemStep[]; missingPassives?: number } {
+    const activeGems = (build: PobBuildData, id?: number) =>
+      pobGemGroups(build.skillSets.find((entry) => id === undefined ? entry.active : entry.id === id));
     const currentGems = activeGems(current, currentMeta.active_skill_set_id);
     const guideGems = activeGems(guide, guideMeta.active_skill_set_id);
-    const equippedGems = new Set(currentGems?.map((gem) => gem.gemId || gem.name));
-    const missingGems = currentGems && guideGems
-      ? [...new Set(guideGems.filter((gem) => !equippedGems.has(gem.gemId || gem.name)).map((gem) => gem.name))]
+    const gemSteps = currentGems && guideGems
+      ? gemProgression(currentGems, guideGems, guideMeta.main_skill || currentMeta.main_skill)
       : undefined;
 
     const activeTree = (build: PobBuildData, id?: number) =>
@@ -258,7 +259,7 @@ export class PobUpgradeComponent implements OnInit, OnDestroy {
     const compatibleTree = currentTree?.treeVersion && guideTree?.treeVersion === currentTree.treeVersion
       && guideTree.classId === currentTree.classId;
     const missingPassives = compatibleTree ? guideTree.nodes.filter((node) => !allocated.has(node)).length : undefined;
-    return { missingGems, missingPassives };
+    return { gemSteps, missingPassives };
   }
 
   private compareGear(current: PobTraderMetaData, guide: PobTraderMetaData): GearDifference[] {
@@ -580,7 +581,7 @@ export class PobUpgradeComponent implements OnInit, OnDestroy {
 
   private profileKey(): string {
     const p = this.pob.activeProfile();
-    return p ? `${p.id}|${p.xmlPath}|${p.context}|${p.itemSetId ?? ''}|${p.treeSetId ?? ''}|${p.loadoutId ?? ''}` : '';
+    return p ? `${p.id}|${p.xmlPath}|${p.context}|${p.itemSetId ?? ''}|${p.treeSetId ?? ''}|${p.loadoutId ?? ''}|${this.pob.loadedBuild()?.build.level ?? ''}` : '';
   }
 
   private buildOpts(prof: PobBuildProfile | null = this.pob.activeProfile()) {

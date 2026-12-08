@@ -7,12 +7,38 @@
 .gems {
   @include type.overlay-type-scale;
   display: inline-block;
-  min-width: 310px;
-  max-width: 500px;
+  min-width: min(310px, calc(100vw - 8px));
+  max-width: min(500px, calc(100vw - 8px));
+  max-height: calc(100dvh - 8px);
+  overflow: hidden auto;
 }
 
 .card.pinned {
   border-color: var(--copper-dim);
+}
+
+.gem-tools {
+  padding: var(--space-xs) var(--space-md);
+}
+
+.guide-steps {
+  padding: var(--space-sm) var(--space-md);
+  border-bottom: 1px solid var(--line);
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+
+  h3, ul { margin: 0; }
+  h3 { color: var(--text); font-size: var(--fs-md); }
+  ul { display: grid; gap: 4px; margin-top: 4px; padding: 0; list-style: none; }
+  .group-head { text-align: left; }
+}
+
+.target-gem {
+  display: grid;
+  gap: 4px;
+  margin-top: var(--space-xs);
+
+  ul { padding-left: var(--space-md); list-style: disc; }
 }
 
 .pasted {

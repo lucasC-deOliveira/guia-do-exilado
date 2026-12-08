@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const { BrowserWindow, screen, globalShortcut, clipboard, ipcMain } = require('electron');
 const { foregroundInfo, sendCtrlTap, isKeyDown } = require('../app/win32.cjs');
 const { parseSkillSets, isPobXml } = require('../pob/pob-build-data.cjs');
-const { activeCharacterProfile } = require('../pob/pob-profiles.cjs');
+const { activeCharacterProfile, hasGemGuide } = require('../pob/pob-profiles.cjs');
 const shared = require('../app/shared.cjs');
 const { dlog } = require('../app/debug-log.cjs');
 const { PRELOAD } = require('../app/constants.cjs');
@@ -54,6 +54,7 @@ let stopOutsideWatch = null;
 let buildCheck = { key: '', ok: false };
 let othersTimer = null;
 let showFallback = null;
+let copiedGemText = '';
 
 function hasBuild() {
   const profiles = Array.isArray(shared.config?.pob?.profiles) ? shared.config.pob.profiles : [];
@@ -68,7 +69,7 @@ function hasBuild() {
 }
 
 function routeEnabled() {
-  return shared.config?.gems?.enabled !== false && hasBuild();
+  return shared.config?.gems?.enabled !== false && (hasGemGuide(shared.config?.pob, activeProfile()) || hasBuild());
 }
 
 function activeProfile() {
@@ -125,7 +126,14 @@ function createGemsWindow() {
 
 function windowSize() {
   const z = kindZoom('gems');
-  return { width: Math.round(gemsState.width * z), height: Math.round(gemsState.height * z) };
+  const cursor = gemsState.cursor || screen.getCursorScreenPoint();
+  const saved = overlayDrag.savedPos('gems');
+  const ref = saved ? screen.getDisplayNearestPoint(saved).workArea
+    : (gemsState.mode === 'uncut' ? gameBounds() : null) || screen.getDisplayNearestPoint(cursor).workArea;
+  return {
+    width: Math.min(Math.round(gemsState.width * z), ref.width - EDGE * 2),
+    height: Math.min(Math.round(gemsState.height * z), ref.height - EDGE * 2),
+  };
 }
 
 function placeByCursor(size) {
@@ -168,7 +176,7 @@ function closeOtherMenus() {
   itemWindow.hideItem();
 }
 
-async function openGems(payload) {
+async function openGems(payload, text) {
   if (gemsState.booting) return dlog('gemas: cópia ignorada', { motivo: 'abrindo' });
   overlayExclusive.closeOthers('gems');
   if (!shared.gemsWin || !shared.gemsWin.__ready) {
@@ -184,6 +192,7 @@ async function openGems(payload) {
     if (shared.config?.gems?.enabled === false) return dlog('gemas: janela não abriu', { motivo: 'desligado' });
   }
   closeOtherMenus();
+  copiedGemText = text;
   gemsState.mode = payload.mode;
   gemsState.token += 1;
   gemsState.pending = gemsState.token;
@@ -287,6 +296,7 @@ function closeGems() {
   const wasOpen = gemsState.visible || !!gemsState.pending;
   gemsState.visible = false;
   gemsState.pending = 0;
+  copiedGemText = '';
   clearTimeout(showFallback);
   showFallback = null;
   if (!wasOpen) return;
@@ -302,19 +312,19 @@ function closeGems() {
   overlayDrag.unpin('gems');
 }
 
-function onGemCopied(_text, parsed) {
-  if (!buildHasGroups()) return false;
+function onGemCopied(text, parsed) {
+  if (!hasGemGuide(shared.config?.pob, activeProfile()) && !buildHasGroups()) return false;
   gemsState.cursor = screen.getCursorScreenPoint();
   const gem = { name: String(parsed.name || ''), support: !!parsed.support, level: parsed.level ?? null, lang: parsed.lang === 'pt' ? 'pt' : 'en' };
-  openGems({ mode: 'gem', gem }).catch((err) => dlog('gemas: erro', { msg: err.message }));
+  openGems({ mode: 'gem', gem }, text).catch((err) => dlog('gemas: erro', { msg: err.message }));
   return true;
 }
 
-function onUncutCopied(_text, parsed) {
-  if (!buildHasGroups()) return false;
+function onUncutCopied(text, parsed) {
+  if (!hasGemGuide(shared.config?.pob, activeProfile()) && !buildHasGroups()) return false;
   gemsState.cursor = screen.getCursorScreenPoint();
   const type = ['skill', 'support', 'spirit'].includes(parsed.type) ? parsed.type : 'skill';
-  openGems({ mode: 'uncut', uncut: { type, level: parsed.level ?? null, lang: parsed.lang === 'pt' ? 'pt' : 'en' } }).catch((err) => dlog('gemas: erro', { msg: err.message }));
+  openGems({ mode: 'uncut', uncut: { type, level: parsed.level ?? null, lang: parsed.lang === 'pt' ? 'pt' : 'en' } }, text).catch((err) => dlog('gemas: erro', { msg: err.message }));
   return true;
 }
 
@@ -351,6 +361,12 @@ async function pasteSearch(text) {
 }
 
 function registerGemsIpc() {
+  ipcMain.on('gems:item-info', (event, token) => {
+    if (event.sender !== shared.gemsWin?.webContents || token !== gemsState.token || !gemsState.visible || !copiedGemText) return;
+    const text = copiedGemText;
+    closeGems();
+    itemWindow.showItem(text);
+  });
   ipcMain.on('gems:pick', (_e, text) => {
     pasteSearch(text).catch((err) => dlog('gemas: erro', { msg: err.message }));
   });
