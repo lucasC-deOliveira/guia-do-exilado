@@ -2,7 +2,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-const UA = { 'User-Agent': 'guia-do-exilado-data-import (open source, github.com/zahduk/guia-do-exilado)' };
+const UA = { 'User-Agent': 'guia-do-exilado-data-import (open source, github.com/lucasC-deOliveira/guia-do-exilado)' };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export function rewardItemName(part) {

@@ -28,6 +28,7 @@ export class PobUpgradeStore {
   private readonly cfg = inject(ConfigService);
   lastMetaKey = '';
   lastModsKey = '';
+  resultGuideKey?: string;
 
   readonly meta = signal<PobTraderMetaData | null>(null);
   readonly slotMods = signal<PobTraderSlotMod[]>([]);

@@ -6,7 +6,7 @@ import { POERE_CLASSES, classData, supplement } from './regex-poere.mjs';
 const root = path.resolve(import.meta.dirname, '..');
 const cacheDir = path.join(import.meta.dirname, '.cache-poe2db');
 const outDir = path.join(root, 'renderer', 'public', 'data', 'regex');
-const UA = 'Mozilla/5.0 (compatible; guia-do-exilado-import; +https://github.com/zahduk/guia-do-exilado)';
+const UA = 'Mozilla/5.0 (compatible; guia-do-exilado-import; +https://github.com/lucasC-deOliveira/guia-do-exilado)';
 
 const ATTRS = ['str', 'dex', 'int', 'str_dex', 'str_int', 'dex_int'];
 const variants = (slug, attrs) => attrs.map((a) => [a, `${slug}_${a}`]);

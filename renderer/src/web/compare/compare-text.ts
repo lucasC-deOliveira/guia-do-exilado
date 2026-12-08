@@ -98,7 +98,10 @@ export function warningText(i18n: I18n, w: Warning): string {
       cap: round(v.cap),
     });
   }
-  if (w.code === 'RESOURCE_FAILURE') return i18n.t('compare.warn.RESOURCE_FAILURE', { cand: round(v.cand), cap: round(v.cap) });
+  if (w.code === 'RESOURCE_FAILURE' || w.code === 'MANA_SUSTAIN_DEFICIT' || w.code === 'MANA_COST_EXCEEDS_POOL') {
+    const format = new Intl.NumberFormat(i18n.locale(), { maximumFractionDigits: 2 });
+    return i18n.t('compare.warn.' + w.code, { cand: format.format(v.cand ?? 0), cap: format.format(v.cap ?? 0) });
+  }
   if (w.code === 'MAIN_SKILL_INVALID') return i18n.t('compare.warn.MAIN_SKILL_INVALID');
   if (w.code === 'ATTRIBUTE_REQUIREMENT_LOST' || w.code === 'EQUIP_REQUIREMENT_NOT_MET') {
     const params = { cand: round(v.cand), cap: round(v.cap) };

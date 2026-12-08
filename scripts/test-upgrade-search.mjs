@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
+const { guideTradeQuery } = require('../main/src/pob/guide-trade-query.cjs');
 const { TradeClient, TradeError } = require('../main/src/trade/trade.cjs');
 
 let errors = 0;
@@ -161,6 +162,37 @@ await test('ligas: sem poe.ninja a lista do trade fica guardada e falha do site 
   await assert.rejects(() => c.leagues());
   await assert.rejects(() => c.leagues());
   assert.equal(c.calls.filter((u) => u.includes('/data/leagues')).length, 2);
+});
+
+await test('guia: busca o unico exato e preserva filtros de mercado', async () => {
+  const body = guideTradeQuery({
+    guideTarget: { baseName: 'Gold Amulet', uniqueName: 'Astramentis' },
+    maxPrice: 50,
+    maxPriceType: 'divine',
+    includeCorrupted: false,
+    requiredMods: [{ id: 'explicit.test', min: 10 }],
+  });
+  assert.equal(body.query.name, 'Astramentis');
+  assert.equal(body.query.type, 'Gold Amulet');
+  assert.equal(body.query.filters.type_filters.filters.rarity.option, 'unique');
+  assert.deepEqual(body.query.filters.trade_filters.filters.price, { option: 'divine', max: 50 });
+  assert.equal(body.query.filters.misc_filters.filters.corrupted.option, 'false');
+  assert.deepEqual(body.query.stats[0].filters, [{ id: 'explicit.test', value: { min: 10 } }]);
+  const c = fakeClient(() => ({ id: 'guide', total: 12, result: ids(12) }));
+  const result = await c.searchUpgradesPaginated({
+    league: 'Standard', postBody: body, anonymousPostBody: body, adjustWeight: false, fetchPages: 1,
+  });
+  assert.equal(result.items.length, 10);
+  assert.equal(result.usedAnonymousFallback, false);
+  assert.deepEqual(result.finalQuery, body);
+});
+
+await test('guia: itens raros usam a base e alvos vazios sao rejeitados', () => {
+  const body = guideTradeQuery({ guideTarget: { baseName: 'Expert Dualstring Bow' } });
+  assert.equal(body.query.name, undefined);
+  assert.equal(body.query.type, 'Expert Dualstring Bow');
+  assert.equal(body.query.filters.type_filters.filters.rarity.option, 'nonunique');
+  assert.equal(guideTradeQuery({ guideTarget: { baseName: ' ' } }), null);
 });
 
 if (errors) {

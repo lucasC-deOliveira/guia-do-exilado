@@ -8,20 +8,13 @@ import { PageHeadComponent, PageHeadTab } from '../ui/page-head.component';
 import { SelectComponent, SelectOption } from '../ui/select.component';
 import { CLASS_ICON, SEARCH_LIMIT } from './regex';
 import { RegexSumBarComponent, SumChip } from './regex-sum-bar.component';
-import { RegexBase, StatLine, buildModSearch, hasMin, modTokens, numberAtLeast, statLines } from './mod-regex';
+import { RegexBase, StatLine, buildModSearch, hasMin, matchingBases, modTokens, numberAtLeast, statLines } from './mod-regex';
 import { ModKind, ModRegexStore, emptySelection } from './mod-regex.store';
 import { ModRegexSavedComponent } from './mod-regex-saved.component';
-import { VENDOR_CLASSES, VENDOR_GROUPS, VendorOption, optPattern } from './vendor-regex';
+import { VENDOR_GROUPS, optPattern } from './vendor-regex';
+import { BASE_CLASSES } from './base-classes';
 
 const ATTRS = ['str', 'dex', 'int', 'str_dex', 'str_int', 'dex_int'];
-// The vendor classes plus those only found as drops.
-const BASE_CLASSES: VendorOption[] = [
-  ...VENDOR_CLASSES.flatMap((g) => g.options),
-  { id: 'jewels', en: 'Jewels', pt: 'Joias', pattern: 's: je', ptPattern: 'm: jo' },
-  { id: 'lflasks', en: 'Life Flasks', pt: 'Frascos de Vida', pattern: 's: life f', ptPattern: 'm: frascos de v' },
-  { id: 'mflasks', en: 'Mana Flasks', pt: 'Frascos de Mana', pattern: 's: mana f', ptPattern: 'm: frascos de m' },
-  { id: 'charms', en: 'Charms', pt: 'Patuás', pattern: 's: char', ptPattern: 'm: patu' },
-];
 const RARITIES: Record<ModKind, string[]> = { tablet: ['rare', 'magic', 'normal'], relic: [], base: ['rare', 'magic', 'normal'] };
 
 // Like the other builders it only copies the search to the clipboard.
@@ -94,7 +87,10 @@ export class ModRegexComponent implements OnInit {
     const attr = this.sel().attr;
     return (this.data()?.bases ?? []).filter((b) => (!attr || b.sub === attr) && (!q || this.name(b).toLowerCase().includes(q)));
   });
-  private readonly chosenBases = computed(() => (this.data()?.bases ?? []).filter((b) => this.sel().bases.includes(b.en)));
+  private readonly chosenBases = computed(() => {
+    const { attr, bases } = this.sel();
+    return bases.length ? matchingBases(this.data()?.bases ?? [], bases, attr) : [];
+  });
 
   protected readonly modQuery = signal('');
   private readonly lines = computed(() => {
@@ -141,8 +137,14 @@ export class ModRegexComponent implements OnInit {
     if (!tokens) return { text: '', over: false };
     const lang = this.lang();
     const required: string[] = [];
-    const bases = this.chosenBases();
-    if (bases.length) required.push(bases.map((b) => tokens.base(b.en)).join('|'));
+    const bases = matchingBases(this.data()?.bases ?? [], s.bases, s.attr);
+    // An invalid or stale base filter must not degrade into a class-wide search.
+    if ((s.attr || s.bases.length) && !bases.length) return { text: '', over: false };
+    if (bases.length) {
+      const group = s.attr ? tokens.baseGroup(bases) : bases.map((b) => tokens.base(b.en)).join('|');
+      if (!group) return { text: '', over: false };
+      required.push(group);
+    }
     // A base token is only unique inside its class ("gold" is also in other items), so the class always goes along.
     if (kind === 'base') {
       const cls = BASE_CLASSES.find((c) => c.id === s.cls);
@@ -232,6 +234,7 @@ export class ModRegexComponent implements OnInit {
   protected readonly suggestedName = computed(() => {
     const head = this.chosenBases().map((b) => (this.kind() === 'base' ? this.name(b) : this.typeName(b)));
     if (!head.length && this.kind() === 'base') head.push(this.classOptions().find((c) => c.value === this.sel().cls)?.label ?? '');
+    if (this.sel().attr && !this.chosenBases().length) head.push(this.i18n.t('regex.mod.attr.' + this.sel().attr));
     const mods = this.picked().map((l) => this.statName(l));
     const short = (l: string[], sep: string) => (l.length > 2 ? `${l.slice(0, 2).join(sep)} +${l.length - 2}` : l.join(sep));
     return [short(head, ', '), short(mods, ' + ')].filter(Boolean).join(' — ').slice(0, 80) || this.category();
@@ -241,6 +244,7 @@ export class ModRegexComponent implements OnInit {
     const s = this.sel();
     const min = this.i18n.t('regex.mod.min');
     return [
+      ...(s.attr ? [{ id: 'attr', name: this.i18n.t('regex.mod.attr.' + s.attr), eq: true }] : []),
       ...this.chosenBases().map((b) => ({ id: `b:${b.en}`, name: this.kind() === 'base' ? this.name(b) : this.typeName(b), eq: true })),
       ...this.rarities().filter((r) => s.rarity.includes(r.id)).map((r) => ({ id: `r:${r.id}`, name: this.name(r) })),
       ...(s.minUses ? [{ id: 'uses', name: this.i18n.t('regex.sum.uses', { n: s.minUses }) }] : []),
@@ -257,6 +261,7 @@ export class ModRegexComponent implements OnInit {
     if (type === 'b') this.toggle('bases', key);
     else if (type === 'r') this.toggle('rarity', key);
     else if (type === 'm') this.toggleMod(key);
+    else if (id === 'attr') this.state.patch(this.kind(), { attr: '' });
     else if (id === 'uses') this.state.patch(this.kind(), { minUses: 0 });
     else if (id === 'ilvl') this.state.patch(this.kind(), { minItemLevel: 0 });
   }

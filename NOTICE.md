@@ -1,5 +1,6 @@
 # Créditos e licenças
 
+- Projeto original e guias incluídos: [Guia do Exilado, de Zahduk e colaboradores](https://github.com/zahduk/guia-do-exilado) ([licença MIT](LICENSE)).
 - [Exile-UI](https://github.com/Lailloken/Exile-UI)
 - [Exiled Exchange 2](https://github.com/kvan7/Exiled-Exchange-2)
 - [poe.re](https://github.com/veiset/poe.re)

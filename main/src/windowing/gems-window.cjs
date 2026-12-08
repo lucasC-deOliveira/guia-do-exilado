@@ -5,6 +5,7 @@ const fs = require('node:fs');
 const { BrowserWindow, screen, globalShortcut, clipboard, ipcMain } = require('electron');
 const { foregroundInfo, sendCtrlTap, isKeyDown } = require('../app/win32.cjs');
 const { parseSkillSets, isPobXml } = require('../pob/pob-build-data.cjs');
+const { activeCharacterProfile } = require('../pob/pob-profiles.cjs');
 const shared = require('../app/shared.cjs');
 const { dlog } = require('../app/debug-log.cjs');
 const { PRELOAD } = require('../app/constants.cjs');
@@ -70,12 +71,8 @@ function routeEnabled() {
   return shared.config?.gems?.enabled !== false && hasBuild();
 }
 
-// Same choice as buildData in pob/pob-ipc.cjs.
 function activeProfile() {
-  const pob = shared.config?.pob || {};
-  const list = Array.isArray(pob.profiles) ? pob.profiles.filter((p) => p && typeof p.xmlPath === 'string' && p.xmlPath) : [];
-  const id = String(pob.activeProfileId || '');
-  return list.find((p) => p.id === id) || list[0] || null;
+  return activeCharacterProfile(shared.config?.pob);
 }
 
 function buildHasGroups() {

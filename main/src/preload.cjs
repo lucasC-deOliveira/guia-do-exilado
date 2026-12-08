@@ -34,11 +34,6 @@ contextBridge.exposeInMainWorld('exilado', {
     openExports: () => ipcRenderer.invoke('shell:openExports'),
     openExternal: (url) => ipcRenderer.invoke('shell:openExternal', url),
   },
-  channel: {
-    get: () => ipcRenderer.invoke('channel:get'),
-    refresh: () => ipcRenderer.invoke('channel:refresh'),
-    onStatus: on('channel:status'),
-  },
   obs: {
     status: () => ipcRenderer.invoke('obs:status'),
     onAppView: on('obs:app-view'),
@@ -98,6 +93,11 @@ contextBridge.exposeInMainWorld('exilado', {
     validate: (pobPath) => ipcRenderer.invoke('pob:validate', pobPath),
     pickFolder: () => ipcRenderer.invoke('pob:pick-folder'),
     pickXml: () => ipcRenderer.invoke('pob:pick-xml'),
+    readMobalyticsGuide: (input) => ipcRenderer.invoke('pob:read-mobalytics-guide', input),
+    openSavedBuild: (profileId) => ipcRenderer.invoke('pob:open-saved-build', profileId),
+    evaluateGuide: (target, itemRaw) => ipcRenderer.invoke('pob:evaluate-guide', target, itemRaw),
+    savedBuildCode: (profileId) => ipcRenderer.invoke('pob:saved-build-code', profileId),
+    exportMobalyticsVariant: (profileId, index, format) => ipcRenderer.invoke('pob:export-mobalytics-variant', profileId, index, format),
     importCode: (input, profileId) => ipcRenderer.invoke('pob:import-code', input, profileId),
     loadBuild: (opts) => ipcRenderer.invoke('pob:load-build', opts),
     listPresets: () => ipcRenderer.invoke('pob:list-presets'),

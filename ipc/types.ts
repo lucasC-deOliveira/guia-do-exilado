@@ -8,6 +8,7 @@ import type {
   PobBuildMeta,
   PobContext,
   PobSourceKind,
+  MobalyticsGuide,
   WidgetCommand,
   WidgetKind,
   WidgetSnapshot,
@@ -196,6 +197,8 @@ export interface PobEvaluateData {
   };
 }
 
+export type PobGuideTarget = { kind: 'pob'; id: string } | { kind: 'mobalytics'; url: string; variantIndex: number };
+
 export interface CompareOverlayState {
   status: 'loading' | 'ready' | 'no-build' | 'error';
   raw: string;
@@ -217,11 +220,22 @@ export interface ExiladoPobApi {
   validate(pobPath: string): Promise<PobReply<PobValidationData>>;
   pickFolder(): Promise<string | null>;
   pickXml(): Promise<string | null>;
+  readMobalyticsGuide(input: string): Promise<PobReply<MobalyticsGuide>>;
+  openSavedBuild(profileId: string): Promise<PobReply<{ code: string; opened: boolean; openError?: string }>>;
+  savedBuildCode(profileId: string): Promise<PobReply<{ code: string; opened: false; openError?: never }>>;
+  exportMobalyticsVariant(profileId: string, variantIndex: number, format: 'xml' | 'code' | 'open'): Promise<PobReply<{
+    code?: string;
+    saved?: boolean;
+    opened?: boolean;
+    openError?: string;
+    summary?: { items: number; passives: number; missingPassives: number };
+  }>>;
   importCode(input: string, profileId: string): Promise<PobReply<PobImportData>>;
   loadBuild(opts: { pobPath?: string; buildPath: string; context?: PobContext; itemSet?: string; treeSet?: string; loadout?: string }): Promise<PobReply<PobLoadBuildData>>;
   listPresets(): Promise<PobReply<PobPresetsData>>;
   setPreset(opts: { context?: PobContext; itemSet?: string; treeSet?: string; loadout?: string }): Promise<PobReply<PobLoadBuildData>>;
   evaluate(opts: { itemRaw: string; buildPath?: string; pobPath?: string; context?: PobContext; itemSet?: string; treeSet?: string; loadout?: string; valueProfile?: string }): Promise<PobReply<PobEvaluateData>>;
+  evaluateGuide(target: PobGuideTarget, itemRaw: string): Promise<PobReply<PobEvaluateData>>;
   deleteXml(filePath: string): Promise<boolean>;
   // Missing id = active build. Codes: NO_BUILD, INVALID_XML, READ_FAILED.
   buildData(profileId?: string): Promise<PobReply<PobBuildData>>;
@@ -371,6 +385,8 @@ export interface PobTraderMetaData {
     ascendancy: string;
     level: number;
     main_skill: string;
+    active_skill_set_id?: number;
+    active_tree_set_id?: number;
     str: number;
     dex: number;
     int: number;
@@ -452,6 +468,8 @@ export interface PobTraderResultItem {
 }
 
 export interface PobTraderSearchResult {
+  guideTarget?: { baseName: string; uniqueName?: string };
+  slotName?: string;
   queryId: string;
   total: number;
   fetchedCount: number;
@@ -489,6 +507,7 @@ export interface PobTraderModConstraint {
 }
 
 export interface PobTraderSearchOpts {
+  guideTarget?: { baseName: string; uniqueName?: string };
   buildPath?: string;
   pobPath?: string;
   context?: PobContext;
@@ -722,11 +741,6 @@ export interface ExiladoBridge {
     openExports(): Promise<string>;
     openExternal(url: string): Promise<boolean>;
   };
-  channel: {
-    get(): Promise<ChannelStatus | null>;
-    refresh(): Promise<ChannelStatus | null>;
-    onStatus(cb: (s: ChannelStatus) => void): Unsub;
-  };
   obs: {
     status(): Promise<ObsStatus>;
     // The main window records its own DOM only while this holds.
@@ -816,13 +830,6 @@ export interface ExiladoBridge {
     dragEnd(): void;
     resetPosition(): void;
   };
-}
-
-export interface ChannelStatus {
-  live: boolean;
-  title: string;
-  game: string;
-  viewers: number;
 }
 
 // --- slot: anoints --- (Tools › Anoints)

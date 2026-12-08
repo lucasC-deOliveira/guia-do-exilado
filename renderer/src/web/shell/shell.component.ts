@@ -1,8 +1,9 @@
-import { ChangeDetectionStrategy, Component, DestroyRef, computed, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, DestroyRef, computed, effect, inject, untracked } from '@angular/core';
 import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { bridge } from '../background/bridge';
 import { HelpService } from '../background/help.service';
 import { PobService } from '../background/pob.service';
+import { characterKey, findCharacterProfile } from '../background/pob-character';
 import { HudSyncService } from '../leveling/hud-sync.service';
 import { I18n, TPipe } from '../i18n/i18n';
 import { LevelService } from '../leveling/level.service';
@@ -15,13 +16,12 @@ import { UpdateService } from '../background/update.service';
 import { WidgetSyncService } from '../tools/widget-sync.service';
 import { IconComponent } from '../ui/icon.component';
 import { EmblemComponent } from '../ui/emblem.component';
-import { ChannelBadgeComponent } from '../ui/channel-badge.component';
 import { HelpDialogComponent } from '../ui/help-dialog.component';
 import { IntroComponent } from '../ui/intro.component';
 
 @Component({
   selector: 'app-shell',
-  imports: [RouterOutlet, RouterLink, RouterLinkActive, TPipe, IconComponent, EmblemComponent, ChannelBadgeComponent, IntroComponent, HelpDialogComponent],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, TPipe, IconComponent, EmblemComponent, IntroComponent, HelpDialogComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './shell.component.html',
   styleUrl: './shell.component.scss',
@@ -68,6 +68,21 @@ export class ShellComponent {
     inject(HudSyncService).init(() => void this.router.navigateByUrl('/campanha'));
     this.lootfilterNotice.init();
     const pob = inject(PobService);
+    let lastAutoCharacter = '';
+    effect(() => {
+      const name = this.log.liveCharacter();
+      const key = characterKey(name);
+      if (!key) {
+        lastAutoCharacter = '';
+        return;
+      }
+      const env = this.log.env();
+      if (key === lastAutoCharacter || !env.focusDetection || !env.poeFocused || pob.busy()) return;
+      const profile = findCharacterProfile(pob.characterProfiles(), name);
+      if (!profile) return;
+      lastAutoCharacter = key;
+      untracked(() => void pob.selectProfile(profile.id));
+    });
     const unsub = bridge.pobTrader.onOpenFromItem((payload) => {
       if (!payload?.raw) return;
       pob.requestTradeUpgradeFromItem(payload.raw, payload.at);

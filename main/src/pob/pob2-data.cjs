@@ -224,4 +224,10 @@ function gemsInfo(pobPath) {
   }
 }
 
-Object.assign(exports, { treeJson, anointRecipes, gemsInfo, parseGemsLua });
+function plannerExportData(pobPath, version) {
+  const program = programFolder(pobPath);
+  if (!program || !treeVersions(program).includes(version)) return null;
+  return { program, nodes: rawTree(program, version).nodes };
+}
+
+Object.assign(exports, { treeJson, anointRecipes, gemsInfo, parseGemsLua, plannerExportData });

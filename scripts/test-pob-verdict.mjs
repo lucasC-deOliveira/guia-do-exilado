@@ -91,15 +91,33 @@ test('real gain and real loss never soften a downgrade', () => {
   assert.equal(r.verdict, 'MEANINGFUL_DOWNGRADE');
 });
 
-test('mana cost over regeneration: not viable', () => {
+test('continuous mana deficit warns without making an offensive upgrade unviable', () => {
   const r = judgeSlot({
     buildInfo: BUILD,
     baselineRaw: base({ ManaPerSecondCost: 50, ManaRegenRecovery: 60 }),
     candidateRaw: base({ ManaPerSecondCost: 70, ManaRegenRecovery: 60, CombinedDPS: 1300, TotalDPS: 1300 }),
     item: {},
   });
+  assert.equal(r.verdict, 'MEANINGFUL_UPGRADE');
+  assert.equal(r.warnings[0].code, 'MANA_SUSTAIN_DEFICIT');
+  assert.deepEqual(r.warnings[0].values, { cand: 70, cap: 60 });
+});
+
+test('mana gained on hits and through leech contributes to modeled sustain', () => {
+  const r = judgeSlot({
+    buildInfo: BUILD,
+    baselineRaw: base({ ManaPerSecondCost: 50, ManaRegenRecovery: 60, ManaLeechGainRate: 0 }),
+    candidateRaw: base({ ManaPerSecondCost: 70, ManaRegenRecovery: 60, ManaLeechGainRate: 12, CombinedDPS: 1300, TotalDPS: 1300 }),
+    item: {},
+  });
+  assert.equal(r.verdict, 'MEANINGFUL_UPGRADE');
+  assert.equal(r.warnings.some((w) => w.code === 'MANA_SUSTAIN_DEFICIT'), false);
+});
+
+test('skill cost per use over available mana remains not viable', () => {
+  const r = judge({ ManaCost: 65, ManaUnreserved: 60, CombinedDPS: 1300, TotalDPS: 1300 });
   assert.equal(r.verdict, 'NOT_VIABLE');
-  assert.equal(r.warnings[0].code, 'RESOURCE_FAILURE');
+  assert.equal(r.warnings[0].code, 'MANA_COST_EXCEEDS_POOL');
 });
 
 test('item level above the character: not viable', () => {

@@ -28,6 +28,7 @@ export class LogWatcherService {
   readonly areaId = signal<string | null>(null);
   readonly areaLevel = signal<number | null>(null);
   readonly character = signal<string>('');
+  readonly liveCharacter = signal('');
   readonly className = signal<string>('');
   readonly level = signal<number | null>(null);
   readonly file = signal<string | null>(null);
@@ -78,13 +79,17 @@ export class LogWatcherService {
         this.className.set(ev.className);
         this.level.set(ev.level);
         this.saveLevel(ev);
-        if (!ev.initial) this.levelUp$.next(ev);
+        if (!ev.initial) {
+          this.liveCharacter.set(ev.character);
+          this.levelUp$.next(ev);
+        }
         break;
       case 'death':
         // Ignores deaths of other characters (party) once we know which one is ours.
         if (!ev.initial && (this.seeded || !this.character() || ev.character === this.character())) this.death$.next();
         break;
       case 'login':
+        if (!ev.initial) this.liveCharacter.set('');
         this.login$.next();
         break;
     }

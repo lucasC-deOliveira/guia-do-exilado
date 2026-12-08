@@ -17,6 +17,24 @@
   text-transform: uppercase;
 }
 
+.compare-heading {
+  margin: 0;
+  font-size: var(--fs-md);
+}
+
+.guide-comparison {
+  display: grid;
+  gap: var(--space-sm);
+  padding: var(--space-md) var(--space-lg);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+
+  p {
+    margin: 0;
+  }
+}
+
 .slot-bar {
   display: flex;
   align-items: center;

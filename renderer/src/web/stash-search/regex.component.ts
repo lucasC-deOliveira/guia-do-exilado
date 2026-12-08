@@ -7,6 +7,7 @@ import { PageHeadComponent, PageHeadTab } from '../ui/page-head.component';
 import { IconComponent } from '../ui/icon.component';
 import { SideNavComponent, SideNavItem } from '../ui/side-nav.component';
 import { ModRegexComponent } from './mod-regex.component';
+import { GuideRegexComponent } from './guide-regex.component';
 import { ModRegexStore, RegexCategory } from './mod-regex.store';
 import { RegexLibraryComponent } from './regex-library.component';
 import { RegexSavedComponent } from './regex-saved.component';
@@ -21,12 +22,13 @@ const CATEGORIES: (SideNavItem & { id: RegexCategory })[] = [
   { id: 'tablet', icon: 'layers', label: 'regex.cat.tablet' },
   { id: 'relic', icon: 'gem', label: 'regex.cat.relic' },
   { id: 'base', icon: 'shield', label: 'regex.cat.base' },
+  { id: 'guide', icon: 'target', label: 'regex.guide.title' },
 ];
 
 // Only copies to the clipboard: the player pastes in game, no key is sent to the game.
 @Component({
   selector: 'app-regex',
-  imports: [TPipe, IconComponent, SideNavComponent, PageHeadComponent, MapsComponent, ModRegexComponent, RegexVendorEquipComponent, RegexVendorModsComponent, RegexVendorSummaryComponent, RegexLibraryComponent, RegexSavedComponent],
+  imports: [TPipe, IconComponent, SideNavComponent, PageHeadComponent, MapsComponent, ModRegexComponent, GuideRegexComponent, RegexVendorEquipComponent, RegexVendorModsComponent, RegexVendorSummaryComponent, RegexLibraryComponent, RegexSavedComponent],
   providers: [RegexState],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './regex.component.html',

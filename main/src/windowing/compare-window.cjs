@@ -2,6 +2,7 @@
 const { BrowserWindow, screen, ipcMain } = require('electron');
 const { foregroundInfo, copyItemForPrice, copyDeadline, COPY_WAIT_MS, isKeyDown } = require('../app/win32.cjs');
 const shared = require('../app/shared.cjs');
+const { activeCharacterProfile } = require('../pob/pob-profiles.cjs');
 const { dlog } = require('../app/debug-log.cjs');
 const { DRAG_MS, PRELOAD } = require('../app/constants.cjs');
 const { tr } = require('../app/lang.cjs');
@@ -91,12 +92,7 @@ function placeCompareWindow(keepTop = false) {
 }
 
 function resolveActivePobProfile() {
-  const pobCfg = shared.config?.pob || {};
-  const list = Array.isArray(pobCfg.profiles) ? pobCfg.profiles : [];
-  if (!list.length) return null;
-  const active = list.find((p) => p && p.id === pobCfg.activeProfileId && p.xmlPath);
-  if (active) return active;
-  return list.find((p) => p && p.xmlPath) || null;
+  return activeCharacterProfile(shared.config?.pob);
 }
 
 function emitCompareState(payload) {

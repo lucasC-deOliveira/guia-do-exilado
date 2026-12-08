@@ -3,7 +3,7 @@ import type { ModMode, RegexModData } from './mod-regex';
 import type { SavedModSel } from '../background/models';
 
 export type ModKind = 'tablet' | 'relic' | 'base';
-export type RegexCategory = 'vendor' | 'maps' | ModKind;
+export type RegexCategory = 'vendor' | 'maps' | 'guide' | ModKind;
 
 export interface ModSelection {
   cls: string;

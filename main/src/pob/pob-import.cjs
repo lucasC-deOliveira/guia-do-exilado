@@ -176,4 +176,30 @@ async function importPobCode(rawInput, destPath = '') {
   return result;
 }
 
-module.exports = { importPobCode };
+function pobBinLaunchUri(source) {
+  try {
+    const url = new URL(source);
+    if (url.protocol !== 'https:' || !ALLOWED_POBBIN_HOSTS.has(url.hostname) ||
+        url.username || url.password || url.port) return null;
+    const match = /^\/([\w-]{1,128})(?:\/raw)?\/?$/.exec(url.pathname);
+    return match ? `pob2://pobbin/${match[1]}` : null;
+  } catch {
+    return null;
+  }
+}
+
+async function publishPobCode(code, request = fetch) {
+  const response = await request('https://pobb.in/pob/', {
+    method: 'POST',
+    body: code,
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    redirect: 'error',
+    signal: AbortSignal.timeout(12000),
+  });
+  if (!response.ok) throw new Error(`pobb.in returned HTTP ${response.status}`);
+  const id = (await response.text()).trim();
+  if (!/^[\w-]{1,128}$/.test(id)) throw new Error('Invalid pobb.in build ID');
+  return `pob2://pobbin/${id}`;
+}
+
+module.exports = { importPobCode, pobBinLaunchUri, publishPobCode };

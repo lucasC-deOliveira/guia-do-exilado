@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, HostListener, computed, effect, inj
 import { Router } from '@angular/router';
 import { bridge } from '../background/bridge';
 import { ConfigService } from '../background/config.service';
-import { DISCORD_URL, DOCS_URL, GITHUB_URL } from '../background/channel.service';
+import { DOCS_URL, GITHUB_URL, ISSUES_URL } from '../background/project-links';
 import { HelpService } from '../background/help.service';
 import { I18n, TPipe } from '../i18n/i18n';
 import type { AppConfig } from '../background/models';
@@ -59,12 +59,9 @@ const pretty = (k: string): string => (k.toLowerCase() === 'capslock' ? 'Caps Lo
 
             <div class="col">
               <h3><app-icon name="chat" [size]="20" /> {{ 'help.need' | t }}</h3>
-              <button class="link" type="button" (click)="url(discord)"><app-icon name="chat" [size]="18" /><span><b>{{ 'help.discord' | t }}</b><small>{{ 'help.discord.d' | t }}</small></span><i>↗</i></button>
-              <button class="link" type="button" (click)="url(discord)"><app-icon name="bell" [size]="18" /><span><b>{{ 'help.bug' | t }}</b><small>{{ 'help.bug.d' | t }}</small></span><i>↗</i></button>
-              <button class="link" type="button" (click)="url(discord)"><app-icon name="spark" [size]="18" /><span><b>{{ 'help.idea' | t }}</b><small>{{ 'help.idea.d' | t }}</small></span><i>↗</i></button>
+              <button class="link" type="button" (click)="url(issues)"><app-icon name="chat" [size]="18" /><span><b>{{ 'help.issues' | t }}</b></span><i>↗</i></button>
               <button class="link" type="button" (click)="url(docs)"><app-icon name="book" [size]="18" /><span><b>{{ 'help.docs' | t }}</b></span><i>↗</i></button>
               <button class="link" type="button" (click)="url(github)"><app-icon name="branch" [size]="18" /><span><b>{{ 'help.github' | t }}</b></span><i>↗</i></button>
-              <p class="note"><app-icon name="info" [size]="16" /> {{ 'help.supportNote' | t }}</p>
             </div>
           </div>
 
@@ -234,14 +231,6 @@ const pretty = (k: string): string => (k.toLowerCase() === 'capslock' ? 'Caps Lo
         border-color: var(--copper);
       }
     }
-    .note {
-      display: flex;
-      gap: 10px;
-      margin: 14px 0 0;
-      color: var(--text-2);
-      font-size: var(--fs-sm);
-      line-height: 1.45;
-    }
     footer {
       display: flex;
       justify-content: space-between;
@@ -260,8 +249,8 @@ export class HelpDialogComponent {
   private updates = inject(UpdateService);
   private readonly closeBtn = viewChild<ElementRef<HTMLButtonElement>>('closeBtn');
 
-  protected readonly discord = DISCORD_URL;
   protected readonly docs = DOCS_URL;
+  protected readonly issues = ISSUES_URL;
   protected readonly github = GITHUB_URL;
 
   protected readonly version = computed(() => this.updates.status()?.current || '—');

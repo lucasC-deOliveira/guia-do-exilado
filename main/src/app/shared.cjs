@@ -30,7 +30,6 @@ module.exports = {
   updater: null,
   // Main window over the game (holding ESC or "See route"); minimizes again on a click in the game.
   overGame: false,
-  channel: null,
   obs: null,
   // While a chat macro is using the clipboard, item info ignores changes.
   suppressClipUntil: 0,

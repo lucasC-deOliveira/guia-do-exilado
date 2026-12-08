@@ -9,7 +9,7 @@ const { Readable, Transform } = require('node:stream');
 const { pipeline } = require('node:stream/promises');
 const { tr } = require('./lang.cjs');
 
-const REPO = 'zahduk/guia-do-exilado';
+const REPO = 'lucasC-deOliveira/guia-do-exilado';
 /** Longest wait for the release check, and longest time the installer download may go without receiving any data. */
 const CHECK_TIMEOUT_MS = 15000;
 const DOWNLOAD_STALL_MS = 60 * 1000;
@@ -86,7 +86,8 @@ class Updater {
 
   async download(asset, dest) {
     const url = new URL(asset.browser_download_url);
-    if (url.hostname !== 'github.com') throw new Error(tr('Endereço de download inesperado', 'Unexpected download address'));
+    const releasePath = `/${REPO.toLowerCase()}/releases/download/`;
+    if (url.protocol !== 'https:' || url.hostname !== 'github.com' || !url.pathname.toLowerCase().startsWith(releasePath)) throw new Error(tr('Endereço de download inesperado', 'Unexpected download address'));
     // Aborts only a stalled download (no data for a while): a slow connection that keeps progressing is not cut.
     const ctl = new AbortController();
     let stall = setTimeout(() => ctl.abort(), DOWNLOAD_STALL_MS);

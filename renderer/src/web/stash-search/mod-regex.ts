@@ -9,6 +9,11 @@ export interface RegexBase {
   sub: string;
 }
 
+export function matchingBases(bases: readonly RegexBase[], selected: readonly string[], attr: string): RegexBase[] {
+  if (!attr && !selected.length) return [];
+  return bases.filter((base) => (!attr || base.sub === attr) && (!selected.length || selected.includes(base.en)));
+}
+
 export interface RegexModData {
   bases: RegexBase[];
   // dec: indexes of lines whose values can have decimals ("5.86%").
@@ -116,6 +121,7 @@ export interface ModTokens {
   // With a minimum, the number goes before or after the token, as on the item.
   term(key: string, min?: number): string;
   base(en: string): string;
+  baseGroup(bases: readonly RegexBase[]): string;
 }
 
 // The only "#", or the only "#%" (the Portuguese client sometimes writes "a" as a number).
@@ -186,6 +192,21 @@ export function modTokens(data: RegexModData, lang: ModLang): ModTokens {
       const others = wrap([...names.filter((_, j) => j !== i), ...all, ...extra]);
       const token = shortestToken(name, others, 4, false, data.word?.[lang]);
       return token ? render(name, token) : toRegex(name);
+    },
+    baseGroup(bases) {
+      const selected = new Set(bases);
+      const excluded = new Set(names.filter((_, i) => !selected.has(data.bases[i])));
+      const others = wrap([...excluded, ...all, ...extra]);
+      const patterns: string[] = [];
+      for (const base of bases) {
+        const label = clean(base[lang]);
+        // Some translations use the same item name for bases with different attributes.
+        if (excluded.has(label) || patterns.some((pattern) => new RegExp(pattern, 'i').test(label))) continue;
+        const name = dotted(label, lang);
+        const token = shortestToken(name, others, 3, false);
+        patterns.push(token ? render(name, token) : `^${toRegex(name)}$`);
+      }
+      return patterns.join('|');
     },
   };
 }

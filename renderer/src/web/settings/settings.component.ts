@@ -8,7 +8,7 @@ import { IconComponent } from '../ui/icon.component';
 import { CampaignSettingsComponent } from '../leveling/campaign-settings.component';
 import { MapsSettingsComponent } from '../map-check/maps-settings.component';
 import { RegexSettingsComponent } from '../stash-search/regex-settings.component';
-import { SECTIONS, SUPPORT_SECTION, SettingsState, sectionAlias } from './settings.state';
+import { SECTIONS, SettingsState, sectionAlias } from './settings.state';
 import { SettingsGameComponent } from './settings-game.component';
 import { SettingsHotkeysComponent } from './settings-hotkeys.component';
 import { SettingsOverlaysComponent } from './settings-overlays.component';
@@ -16,7 +16,6 @@ import { SettingsPriceComponent } from './settings-price.component';
 import { SettingsObsComponent } from './settings-obs.component';
 import { SettingsVersionComponent } from './settings-version.component';
 import { SettingsAboutComponent } from './settings-about.component';
-import { SettingsSupportComponent } from './settings-support.component';
 import { applySettingsFilter } from './settings-search';
 
 @Component({
@@ -35,7 +34,6 @@ import { applySettingsFilter } from './settings-search';
     SettingsObsComponent,
     SettingsVersionComponent,
     SettingsAboutComponent,
-    SettingsSupportComponent,
   ],
   providers: [SettingsState],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -46,7 +44,6 @@ import { applySettingsFilter } from './settings-search';
 export class SettingsComponent {
   protected readonly state = inject(SettingsState);
   protected readonly sections = SECTIONS;
-  protected readonly support = SUPPORT_SECTION;
   // -1 while not searching.
   protected readonly found = signal(-1);
   private router = inject(Router);

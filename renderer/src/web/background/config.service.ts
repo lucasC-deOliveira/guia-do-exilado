@@ -1,5 +1,6 @@
 import { Injectable, signal } from '@angular/core';
 import { bridge } from './bridge';
+import { normalizeGuideLink } from './guide-link';
 import type { AppConfig, SavedString } from './models';
 import { osLang, seedName, translateDefaults, vendorCategory } from './default-names';
 
@@ -89,6 +90,16 @@ export function clampOverlayScale(v: number): number {
 function withDefaults(stored: unknown): AppConfig {
   const cfg = merge(structuredClone(DEFAULT_CONFIG), stored ?? {});
   const interest = (stored as Partial<AppConfig> | null | undefined)?.mapInfo?.interest;
+  const profiles = cfg.pob.profiles ?? [];
+  const linked = new Set(profiles.filter((profile) => profile.guideProfileId !== profile.id).map((profile) => profile.guideProfileId));
+  cfg.pob.profiles = profiles.map((profile) => normalizeGuideLink({
+    ...profile,
+    role: profile.role ?? (linked.has(profile.id) ? 'guide' : 'character'),
+  }));
+  const characters = cfg.pob.profiles.filter((profile) => profile.role === 'character' && profile.xmlPath);
+  if (!characters.some((profile) => profile.id === cfg.pob.activeProfileId)) {
+    cfg.pob.activeProfileId = characters[0]?.id ?? '';
+  }
   return interest ? { ...cfg, mapInfo: { ...cfg.mapInfo, interest: { ...interest } } } : cfg;
 }
 
@@ -246,15 +257,15 @@ export class ConfigService {
     bridge.config.onChanged((c) => this.config.set(withDefaults(c)));
   }
 
-  update(fn: (c: AppConfig) => AppConfig): void {
+  update(fn: (c: AppConfig) => AppConfig): Promise<boolean> {
     const prev = this.config();
     let next = fn(structuredClone(prev));
     if (next.ui?.lang && next.ui.lang !== prev.ui?.lang) next = translateDefaults(next, next.ui.lang);
     this.config.set(next);
-    void bridge.config.set(next);
+    return bridge.config.set(next);
   }
 
-  patch<K extends Exclude<keyof AppConfig, 'version'>>(section: K, values: Partial<AppConfig[K]>): void {
-    this.update((c) => ({ ...c, [section]: { ...c[section], ...values } }));
+  patch<K extends Exclude<keyof AppConfig, 'version'>>(section: K, values: Partial<AppConfig[K]>): Promise<boolean> {
+    return this.update((c) => ({ ...c, [section]: { ...c[section], ...values } }));
   }
 }

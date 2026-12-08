@@ -1,9 +1,10 @@
 @if (!pob.activeProfile()) {
-  <div class="start">
-    <app-icon name="search" [size]="32" [stroke]="1.4" />
-    <h2>{{ 'pob.up.noBuild.title' | t }}</h2>
-    <p>{{ 'pob.up.noBuild.body' | t }}</p>
-  </div>
+  <section class="panel">
+    <p class="hint">{{ 'pob.role.guideNeedsCharacter' | t }}</p>
+    <div>
+      <button class="btn small primary" (click)="openBuilds.emit()">{{ 'pob.nav.builds' | t }}</button>
+    </div>
+  </section>
 } @else {
   <section class="panel">
     <header class="p-head">
@@ -21,8 +22,97 @@
       </div>
     </header>
 
+    <div class="build-context">
+      <div class="field">
+        <span class="lbl">{{ 'pob.up.build.current' | t }}</span>
+        <b>{{ pob.activeProfile()?.name }}</b>
+      </div>
+      <div class="field">
+        <span class="lbl">{{ 'pob.up.guide.label' | t }}</span>
+        @if (pob.mobalyticsVariantOptions().length > 1) {
+          <app-select [options]="pob.mobalyticsVariantOptions()" [value]="pob.mobalyticsGuide()?.variantIndex ?? null" [sort]="false"
+            [placeholder]="'pob.role.mobaVariant' | t" [label]="'pob.role.mobaVariant' | t"
+            [disabled]="searching() || comparingGear()" (valueChange)="pob.chooseMobalyticsVariant($event)" />
+        } @else if (mobalyticsVariant(); as variant) {
+          <b>{{ variant.name }}</b>
+        } @else {
+          <app-select [options]="guideOptions()" [value]="guideId()" [sort]="false"
+            [label]="'pob.up.guide.label' | t" (valueChange)="setGuide($event)" />
+        }
+      </div>
+      @if (!mobalyticsVariant() && !guideId() && guideCandidates().length) {
+        <button class="btn small" [disabled]="checkingGuide()" (click)="suggestGuide()">
+          {{ (checkingGuide() ? 'pob.up.guide.checking' : 'pob.up.guide.suggest') | t }}
+        </button>
+      }
+    </div>
+    @if (!mobalyticsVariant() && pob.activeProfile()?.mobalyticsGuide?.variants?.length) {
+      <p class="hint">{{ 'pob.role.mobaVariant' | t }}</p>
+    } @else if (!guideCandidates().length && !mobalyticsVariant()) {
+      <p class="hint">{{ 'pob.up.guide.import' | t }}</p>
+    } @else if (suggestedGuide(); as guide) {
+      <div class="banner info" role="status">
+        <span class="b-txt">{{ 'pob.up.guide.match' | t: { name: guide.name } }}</span>
+        <button class="btn small" (click)="setGuide(guide.id)">{{ 'pob.up.guide.confirm' | t }}</button>
+      </div>
+    } @else if (guideCheckResult(); as check) {
+      <p class="hint" role="status">{{ (check.failed ? 'pob.up.guide.failed' : 'pob.up.guide.uncertain') | t }}</p>
+    }
+
     @if (!auth().loggedIn) {
       <p class="hint">{{ 'pob.up.auth.hint' | t }}</p>
+    }
+
+    @if (guideId() || mobalyticsVariant()) {
+      <section class="guide-gear" [attr.aria-label]="'pob.up.gear.title' | t">
+        <div class="p-head">
+          <div>
+            <h3>{{ 'pob.up.gear.title' | t }}</h3>
+            @if (mobalyticsVariant(); as variant) { <small>{{ variant.name }} · Mobalytics</small> }
+          </div>
+          <button class="btn small" [disabled]="comparingGear() || searching()" (click)="compareGuideGear()">
+            {{ (comparingGear() ? 'pob.up.guide.checking' : 'pob.up.gear.compare') | t }}
+          </button>
+        </div>
+        @if (currentGearComparison(); as comparison) {
+          @if (comparison.failed) {
+            <p class="hint" role="status">{{ 'pob.up.gear.failed' | t }}</p>
+          } @else if (gearDifferences().length) {
+            <ul class="gear-list">
+              @for (difference of gearDifferences(); track difference.slot.slot_name; let first = $first) {
+                <li>
+                  <div>
+                    @if (first) { <span class="lbl">{{ 'pob.up.gear.next' | t }}</span> }
+                    <b>{{ slotName(difference.slot) }}</b>
+                    <small class="gear-change">
+                      @if (difference.priority === 3) {
+                        {{ itemName(guideItemName(difference.target)) }}. {{ 'pob.up.gear.rolls' | t }}
+                      } @else {
+                        {{ difference.slot.equipped ? itemName(guideItemName(difference.slot.equipped)) : ('pob.up.gear.emptySlot' | t) }}
+                        → {{ itemName(guideItemName(difference.target)) }}
+                      }
+                    </small>
+                    @if (difference.modifiers?.length) {
+                      <small class="gear-change">{{ difference.modifiers?.join(' · ') }}</small>
+                    }
+                  </div>
+                  <button class="btn small" [disabled]="searching() || comparingGear()" (click)="searchGuideItem(difference)">
+                    {{ 'pob.up.gear.market' | t }}
+                  </button>
+                </li>
+              }
+            </ul>
+          } @else {
+            <p class="hint" role="status">{{ 'pob.up.gear.matches' | t }}</p>
+          }
+          @if (comparison.missingGems?.length) {
+            <p class="hint">{{ 'pob.up.gear.gems' | t }} {{ comparison.missingGems?.join(', ') }}</p>
+          }
+          @if (comparison.missingPassives) {
+            <p class="hint">{{ 'pob.up.gear.passives' | t: { n: comparison.missingPassives } }}</p>
+          }
+        }
+      </section>
     }
 
     @if (tempBaselineLabel()) {
@@ -89,7 +179,7 @@
         <app-icon name="chevronDown" [size]="14" class="chev" />
       </button>
       <span class="w-sum">{{ weightsSummary() }}</span>
-      <button class="btn primary big" [disabled]="searching() || loadingMeta() || !activeSlot()" (click)="runSearch()">
+      <button class="btn primary big" [disabled]="searching() || comparingGear() || loadingMeta() || !activeSlot()" (click)="runSearch()">
         @if (searching()) {
           <span class="spin"></span> {{ 'pob.up.searching' | t }}
         } @else {
@@ -207,7 +297,7 @@
           <p class="box-sub">{{ 'pob.up.url.sub' | t }}</p>
           <input type="url" placeholder="https://www.pathofexile.com/trade2/search/..." [ngModel]="pasteUrl()" (ngModelChange)="pasteUrl.set($event)" [attr.aria-label]="'pob.up.url.title' | t" />
           <div class="acts-end">
-            <button class="btn small primary" [disabled]="searching() || !pasteUrl().trim()" (click)="runUrlSearch()">{{ 'pob.up.url.run' | t }}</button>
+            <button class="btn small primary" [disabled]="searching() || comparingGear() || !pasteUrl().trim()" (click)="runUrlSearch()">{{ 'pob.up.url.run' | t }}</button>
           </div>
         </div>
       </div>
@@ -220,6 +310,9 @@
         <div class="r-title">
           <h2><app-icon name="diamond" [size]="20" [stroke]="1.8" /> {{ 'pob.up.r.title' | t }}</h2>
           <small>{{ 'pob.up.r.summary' | t: { n: fmtNum(r.evaluatedCount, 0), total: fmtNum(r.total, 0), league: r.league } }}</small>
+          @if (r.guideTarget; as target) {
+            <small>{{ 'pob.up.gear.result' | t: { item: itemName(target.uniqueName || target.baseName) } }}</small>
+          }
         </div>
         @if (notice()) {
           <span class="toast">{{ notice() }}</span>
@@ -359,7 +452,7 @@
               <div class="c-head">
                 <b>{{ 'pob.up.impact' | t }}</b>
                 <small>
-                  {{ slotName(activeSlot()) }}
+                  {{ r.guideTarget && r.slotName ? resultSlotName(r.slotName) : slotName(activeSlot()) }}
                   @if (r.equippedLabel) {
                     · {{ 'pob.up.c.replacing' | t: { item: r.equippedLabel } }}
                   }

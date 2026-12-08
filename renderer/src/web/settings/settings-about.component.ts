@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { IconComponent } from '../ui/icon.component';
 import { TPipe } from '../i18n/i18n';
 import { SettingsState } from './settings.state';
-import { GITHUB_URL } from '../background/channel.service';
+import { GITHUB_URL } from '../background/project-links';
 
 @Component({
   selector: 'app-settings-about',

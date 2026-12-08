@@ -4,7 +4,7 @@
 param(
   [Parameter(Mandatory = $true)][string]$Tag,
   [Parameter(Mandatory = $true)][string]$NotesFile,
-  [string]$Repo = 'zahduk/guia-do-exilado'
+  [string]$Repo = 'lucasC-deOliveira/guia-do-exilado'
 )
 $ErrorActionPreference = 'Stop'
 Set-Location (Split-Path $PSScriptRoot -Parent)

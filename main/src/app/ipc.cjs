@@ -128,8 +128,6 @@ function registerAppIpc() {
     if (typeof url === 'string' && /^https:\/\//.test(url)) shell.openExternal(url);
     return true;
   });
-  ipcMain.handle('channel:get', () => shared.channel?.status ?? null);
-  ipcMain.handle('channel:refresh', () => shared.channel?.check());
   ipcMain.handle('update:get', () => shared.updater?.status ?? null);
   ipcMain.handle('update:check', () => shared.updater?.check());
   ipcMain.handle('update:install', () => shared.updater?.install());

@@ -696,6 +696,8 @@ function M.get_meta(_params)
 			ascendancy = build.spec and build.spec.curAscendClassName or "",
 			level = build.characterLevel or 1,
 			main_skill = main_skill,
+			active_skill_set_id = build.skillsTab and build.skillsTab.activeSkillSetId or nil,
+			active_tree_set_id = build.treeTab and build.treeTab.activeSpec or nil,
 			str = sanitize_number(out.Str),
 			dex = sanitize_number(out.Dex),
 			int = sanitize_number(out.Int),

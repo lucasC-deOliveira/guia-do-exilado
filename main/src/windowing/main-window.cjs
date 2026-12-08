@@ -2,7 +2,7 @@
 const { BrowserWindow, app, shell } = require('electron');
 const { foregroundInfo } = require('../app/win32.cjs');
 const shared = require('../app/shared.cjs');
-const { PRELOAD } = require('../app/constants.cjs');
+const { DEV_URL, PRELOAD } = require('../app/constants.cjs');
 const { appZoom } = require('./zoom.cjs');
 const gameFocus = require('../shortcuts/game-focus.cjs');
 const overlays = require('./overlays.cjs');
@@ -47,7 +47,7 @@ function createMainWindow() {
     minHeight: 680,
     show: false,
     backgroundColor: '#181613',
-    title: 'Guia do Exilado',
+    title: DEV_URL ? 'Guia do Exilado (fork dev)' : 'Guia do Exilado',
     titleBarStyle: 'hidden',
     titleBarOverlay: { color: '#00000000', symbolColor: '#c9a27a', height: 40 },
     webPreferences: {
@@ -58,6 +58,7 @@ function createMainWindow() {
       backgroundThrottling: false, // the timer runs in this window
     },
   });
+  if (DEV_URL) shared.mainWin.on('page-title-updated', (event) => event.preventDefault());
   shared.mainWin.loadURL(overlays.rendererUrl('campanha'));
   // Old zoom stored in the profile: the main window stays at 100%.
   shared.mainWin.webContents.on('did-finish-load', () => {

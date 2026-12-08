@@ -14,9 +14,11 @@ import {
   type PobWorkerStatus,
 } from './bridge';
 import { ConfigService } from './config.service';
+import { withGuideLink } from './guide-link';
+import { cleanCharacterName, findCharacterProfile, saveCharacterSnapshot } from './pob-character';
 import { I18n } from '../i18n/i18n';
 import { ItemLangService } from '../item-check/item-lang.service';
-import type { PobBuildProfile, PobContext } from './models';
+import type { MobalyticsGuide, PobBuildProfile, PobContext } from './models';
 
 @Injectable({ providedIn: 'root' })
 export class PobService implements OnDestroy {
@@ -44,14 +46,20 @@ export class PobService implements OnDestroy {
 
   readonly pobConfig = computed(() => this.cfg.config().pob);
   readonly profiles = computed(() => this.pobConfig().profiles ?? []);
+  readonly characterProfiles = computed(() => this.profiles().filter((p) => p.role !== 'guide'));
+  readonly guideProfiles = computed(() => this.profiles().filter((p) => p.role === 'guide'));
   readonly activeProfile = computed<PobBuildProfile | null>(() => {
-    const list = this.profiles();
+    const list = this.characterProfiles();
     if (!list.length) return null;
     const id = this.pobConfig().activeProfileId;
     return list.find((p) => p.id === id && p.xmlPath) ?? list.find((p) => p.xmlPath) ?? list[0] ?? null;
   });
   readonly ready = computed(
     () => !!this.pobConfig().pobPath && !!this.activeProfile()?.xmlPath && this.validation()?.valid !== false,
+  );
+  readonly mobalyticsGuide = computed(() => this.activeProfile()?.mobalyticsGuide);
+  readonly mobalyticsVariantOptions = computed(() =>
+    (this.mobalyticsGuide()?.variants ?? []).map((variant, index) => ({ value: index, label: variant.name })),
   );
 
   constructor() {
@@ -164,33 +172,23 @@ export class PobService implements OnDestroy {
     return true;
   }
 
-  async addProfileFromXml(): Promise<PobBuildProfile | null> {
+  async addProfileFromXml(guideFor?: string, characterName = ''): Promise<PobBuildProfile | null> {
     if (!bridge.isElectron) return null;
     this.clearError();
+    const previous = this.activeProfile();
     const xmlPath = await bridge.pob.pickXml();
     if (!xmlPath) return null;
     const base = xmlPath.split(/[\\/]/).pop() || 'Build PoB2';
     const name = base.replace(/\.xml$/i, '').slice(0, 50) || 'Build PoB2';
     const profile: PobBuildProfile = {
-      id: `pob-${Date.now()}`,
+      id: `pob-${crypto.randomUUID()}`,
       name,
       sourceKind: 'xml',
       xmlPath,
       context: 'MAP',
       updatedAt: Date.now(),
     };
-    this.cfg.update((c) => ({
-      ...c,
-      pob: {
-        ...c.pob,
-        // The first build turns the comparison on; the player can still turn it off in Settings.
-        enabled: c.pob.profiles?.length ? c.pob.enabled : true,
-        activeProfileId: profile.id,
-        profiles: [...(c.pob.profiles ?? []), profile],
-      },
-    }));
-    await this.loadActiveProfile();
-    return profile;
+    return this.saveImportedProfile(profile, guideFor, previous, characterName);
   }
 
   private defaultName(meta?: { className?: string; ascendClassName?: string; level?: string }): string {
@@ -198,13 +196,15 @@ export class PobService implements OnDestroy {
     return [asc, meta?.level ? `${this.i18n.t('level.char')} ${meta.level}` : ''].filter(Boolean).join(' · ');
   }
 
-  async addProfileFromCode(input: string, customName = ''): Promise<PobBuildProfile | null> {
+  async addProfileFromCode(input: string, customName = '', guideFor?: string, characterName = ''): Promise<PobBuildProfile | null> {
     if (!bridge.isElectron) return null;
     const clean = input.trim();
     if (!clean) return null;
     this.busy.set(true);
     this.clearError();
-    const id = `pob-${Date.now()}`;
+    const previous = this.activeProfile();
+    const id = `pob-${crypto.randomUUID()}`;
+    let profile: PobBuildProfile;
     try {
       const res = await bridge.pob.importCode(clean, id);
       if (!res.ok) {
@@ -212,7 +212,7 @@ export class PobService implements OnDestroy {
         return null;
       }
       const name = (customName.trim() || this.defaultName(res.data.meta) || 'Build PoB2').slice(0, 50);
-      const profile: PobBuildProfile = {
+      profile = {
         id,
         name,
         sourceKind: res.data.source_kind,
@@ -222,26 +222,92 @@ export class PobService implements OnDestroy {
         meta: res.data.meta,
         updatedAt: Date.now(),
       };
-      this.cfg.update((c) => ({
-        ...c,
-        pob: {
-          ...c.pob,
-          enabled: c.pob.profiles?.length ? c.pob.enabled : true,
-          activeProfileId: profile.id,
-          profiles: [...(c.pob.profiles ?? []), profile],
-        },
-      }));
     } finally {
       this.busy.set(false);
     }
-    await this.loadActiveProfile();
-    return this.activeProfile();
+    return this.saveImportedProfile(profile, guideFor, previous, characterName);
+  }
+
+  private async saveImportedProfile(
+    profile: PobBuildProfile,
+    guideFor: string | undefined,
+    previous: PobBuildProfile | null,
+    characterName: string,
+  ): Promise<PobBuildProfile> {
+    let saved = profile;
+    await this.cfg.update((c) => {
+      const profiles = c.pob.profiles ?? [];
+      if (guideFor) {
+        saved = { ...profile, role: 'guide' };
+        return {
+          ...c,
+          pob: {
+            ...c.pob,
+            profiles: [...profiles.map((p) => p.id === guideFor ? withGuideLink(p, { kind: 'pob', id: saved.id }) : p), saved],
+          },
+        };
+      }
+      const snapshot = saveCharacterSnapshot(profiles, profile, characterName, previous?.id);
+      saved = snapshot.profile;
+      return {
+        ...c,
+        pob: {
+          ...c.pob,
+          enabled: profiles.length ? c.pob.enabled : true,
+          activeProfileId: saved.id,
+          profiles: snapshot.profiles,
+        },
+      };
+    });
+    if (!guideFor && this.activeProfile()?.id === saved.id) await this.loadActiveProfile();
+    return saved;
   }
 
   async selectProfile(id: string): Promise<void> {
-    if (this.pobConfig().activeProfileId === id) return;
-    this.cfg.patch('pob', { activeProfileId: id });
-    await this.loadActiveProfile();
+    if (this.pobConfig().activeProfileId === id || !this.characterProfiles().some((p) => p.id === id && p.xmlPath)) return;
+    await this.cfg.patch('pob', { activeProfileId: id });
+    if (this.activeProfile()?.id === id) await this.loadActiveProfile();
+  }
+
+  setCharacterName(id: string, input: string): boolean {
+    const name = cleanCharacterName(input);
+    const profiles = this.characterProfiles();
+    if (!name || !profiles.some((p) => p.id === id)) return false;
+    const existing = findCharacterProfile(profiles, name);
+    if (existing && existing.id !== id) return false;
+    void this.cfg.patch('pob', {
+      profiles: this.profiles().map((p) => p.id === id ? { ...p, characterName: name } : p),
+    });
+    return true;
+  }
+
+  setMobalyticsGuide(id: string, guide?: MobalyticsGuide): Promise<boolean> {
+    return this.cfg.patch('pob', {
+      profiles: this.profiles().map((p) =>
+        p.id === id && p.role !== 'guide' && (guide || p.mobalyticsGuide)
+          ? withGuideLink(p, guide ? { kind: 'mobalytics', guide } : null)
+          : p,
+      ),
+    });
+  }
+
+  chooseMobalyticsVariant(value: string | number): void {
+    const current = this.activeProfile();
+    const guide = current?.mobalyticsGuide;
+    if (typeof value === 'string' && !/^[0-9]+$/.test(value)) return;
+    const index = Number(value);
+    if (current && guide?.variants?.[index] && guide.variantIndex !== index) {
+      this.setMobalyticsGuide(current.id, { ...guide, variantIndex: index });
+    }
+  }
+
+  updateGuide(id: string, guideId: string): void {
+    const profiles = this.profiles();
+    if (!this.characterProfiles().some((p) => p.id === id)) return;
+    if (guideId && !this.guideProfiles().some((p) => p.id === guideId && p.xmlPath)) return;
+    this.cfg.patch('pob', {
+      profiles: profiles.map((p) => p.id === id ? withGuideLink(p, guideId ? { kind: 'pob', id: guideId } : null) : p),
+    });
   }
 
   renameProfile(id: string, name: string): void {
@@ -263,12 +329,19 @@ export class PobService implements OnDestroy {
     if (target.sourceKind !== 'xml' && target.xmlPath && bridge.isElectron) {
       await bridge.pob.deleteXml(target.xmlPath);
     }
-    const remaining = current.filter((p) => p.id !== id);
-    const nextActive = this.pobConfig().activeProfileId === id ? remaining[0]?.id ?? '' : this.pobConfig().activeProfileId;
+    const remaining = this.profiles()
+      .filter((p) => p.id !== id)
+      .map((p) => p.guideProfileId === id ? { ...p, guideProfileId: undefined } : p);
+    const previousActive = this.activeProfile()?.id;
+    const nextActive = previousActive === id
+      ? remaining.find((p) => p.role !== 'guide' && p.xmlPath)?.id ?? ''
+      : previousActive ?? '';
     this.cfg.patch('pob', { activeProfileId: nextActive, profiles: remaining });
     if (nextActive) {
       await this.loadActiveProfile();
     } else {
+      this.loadSeq++;
+      this.busy.set(false);
       this.loadedBuild.set(null);
       this.presets.set(null);
     }

@@ -104,7 +104,27 @@
 }
 
 @if (result(); as res) {
+  <h3 class="compare-heading">{{ 'pob.cmp.currentResult' | t }}</h3>
   <app-compare-result [data]="res" [(selected)]="slot" mode="panel" />
+  @if (desiredBuild(); as guide) {
+    <section class="guide-comparison">
+      <span class="lbl">{{ 'pob.cmp.guideResult' | t }}</span>
+      <h3 class="compare-heading">{{ guide.name }}</h3>
+      @if (guideLoading()) {
+        <p role="status">{{ 'pob.cmp.guideLoading' | t }}</p>
+      } @else if (guideError(); as error) {
+        <p role="status">{{ (error === 'restart' ? 'pob.cmp.guideRestart' : error === 'treeMissing' ? 'pob.cmp.guideTreeMissing' : 'pob.cmp.guideFailed') | t }}</p>
+      } @else if (targetResult(); as target) {
+        <p>
+          <b>{{ 'pob.cmp.guideTarget' | t }}</b>
+          {{ target.presentation.compared_against?.name || ('compare.emptySlot' | t) }}
+        </p>
+        <app-compare-result [data]="target" [selected]="slot()" mode="panel" />
+      } @else {
+        <p>{{ 'pob.cmp.guideNoSlot' | t }}</p>
+      }
+    </section>
+  }
 } @else if (!editOpen()) {
   <div class="empty">
     <app-icon name="swap" [size]="30" [stroke]="1.4" />

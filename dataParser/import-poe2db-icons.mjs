@@ -5,7 +5,7 @@ import path from 'node:path';
 const root = path.resolve(import.meta.dirname, '..');
 const miscDir = path.join(root, 'renderer', 'public', 'icons', 'misc');
 const extraFile = path.join(root, 'renderer', 'public', 'data', 'icons-extra.json');
-const UA = 'Mozilla/5.0 (compatible; guia-do-exilado-import; +https://github.com/zahduk/guia-do-exilado)';
+const UA = 'Mozilla/5.0 (compatible; guia-do-exilado-import; +https://github.com/lucasC-deOliveira/guia-do-exilado)';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 fs.mkdirSync(miscDir, { recursive: true });
 

@@ -169,6 +169,22 @@
   }
 }
 
+.build-roles {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(290px, 100%), 1fr));
+  gap: var(--space-md);
+
+  h2, p {
+    margin: 0;
+  }
+}
+
+.role-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm);
+}
+
 .cols {
   display: grid;
   grid-template-columns: minmax(280px, 0.8fr) minmax(0, 1.2fr);
@@ -302,6 +318,10 @@ h2 {
   gap: 1px;
   padding: 0;
 
+  &.guide-profile {
+    cursor: default;
+  }
+
   .pname {
     font-size: var(--fs-md);
     font-weight: 600;
@@ -372,51 +392,14 @@ h2 {
   }
 }
 
-.import {
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: #120e0b;
+.imp-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-xs);
 
-  .imp-toggle {
-    width: 100%;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    padding: 6px 10px;
-    border: none;
-    background: transparent;
-    color: var(--text-2);
+  textarea {
+    resize: vertical;
     font-size: var(--fs-sm);
-    cursor: pointer;
-
-    span {
-      flex: 1;
-      text-align: left;
-    }
-
-    &:hover {
-      color: var(--text);
-    }
-
-    .chev {
-      transition: transform 0.15s;
-    }
-  }
-
-  &.open .chev {
-    transform: rotate(180deg);
-  }
-
-  .imp-body {
-    display: flex;
-    flex-direction: column;
-    gap: 6px;
-    padding: 0 10px 10px;
-
-    textarea {
-      resize: vertical;
-      font-size: var(--fs-sm);
-    }
   }
 }
 

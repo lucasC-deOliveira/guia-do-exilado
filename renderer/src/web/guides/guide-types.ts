@@ -47,7 +47,7 @@ export interface Guide {
   category: GuideCategory;
   level: GuideLevel;
   desc: string;
-  creator: string;
+  creator?: string;
   readMin: number;
   cover?: string;
   about?: GuideBlock[];

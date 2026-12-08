@@ -28,7 +28,7 @@ const RES_MATERIAL_DEFICIT_POINTS = 5.0;
 const GUARDRAILS = {
   BUILD_INVALID: { ceiling: 0, notViable: true },
   MAIN_SKILL_INVALID: { ceiling: 15, notViable: true },
-  RESOURCE_FAILURE: { ceiling: NOT_VIABLE_CEILING, notViable: true },
+  MANA_COST_EXCEEDS_POOL: { ceiling: NOT_VIABLE_CEILING, notViable: true },
   ATTRIBUTE_REQUIREMENT_LOST: { ceiling: NOT_VIABLE_CEILING, notViable: true },
   EQUIP_REQUIREMENT_NOT_MET: { ceiling: NOT_VIABLE_CEILING, notViable: true },
   RES_CAP_LOST: { ceiling: SIDEGRADE_CEILING, notViable: false },
@@ -273,12 +273,26 @@ function equipWarnings(item, rawCur, rawCand) {
   return [{ code: 'EQUIP_REQUIREMENT_NOT_MET', severity: 'critical', metric: f.metric, values: { cand: f.have, cap: f.need } }];
 }
 
-function manaSustainLost(rawCur, rawCand) {
-  const cost = [num(rawCur, 'ManaPerSecondCost'), num(rawCand, 'ManaPerSecondCost')];
-  const regen = [num(rawCur, 'ManaRegenRecovery'), num(rawCand, 'ManaRegenRecovery')];
-  if ([...cost, ...regen].some((v) => v === null)) return null;
-  const lost = cost[0] <= regen[0] + RESOURCE_EPS && cost[1] > regen[1] + RESOURCE_EPS;
-  return lost ? { cand: cost[1], cap: regen[1] } : null;
+function manaFlow(raw) {
+  const cost = num(raw, 'ManaPerSecondCost');
+  const regen = num(raw, 'ManaRegenRecovery');
+  if (cost === null || regen === null) return null;
+  const recovery = regen + Math.max(0, num(raw, 'ManaLeechGainRate') ?? 0);
+  return { cost, recovery, deficit: Math.max(0, cost - recovery) };
+}
+
+function manaWarnings(rawCur, rawCand) {
+  const perUse = num(rawCand, 'ManaCost');
+  const pool = num(rawCand, 'ManaUnreserved');
+  if (perUse !== null && perUse > 0 && pool !== null && pool >= 0 && perUse > pool + RESOURCE_EPS) {
+    return [{ code: 'MANA_COST_EXCEEDS_POOL', severity: 'critical', metric: 'mana', values: { cand: perUse, cap: pool } }];
+  }
+  const before = manaFlow(rawCur);
+  const after = manaFlow(rawCand);
+  if (before && after && after.deficit > before.deficit + RESOURCE_EPS) {
+    return [{ code: 'MANA_SUSTAIN_DEFICIT', severity: 'high', metric: 'mana', values: { cand: after.cost, cap: after.recovery } }];
+  }
+  return [];
 }
 
 function buildWarnings(profile, resist, rawCur, rawCand, item) {
@@ -296,9 +310,7 @@ function buildWarnings(profile, resist, rawCur, rawCand, item) {
   if (hit.absolute_delta !== null && hit.absolute_delta < 0 && Math.abs(hit.percent_delta ?? 0) >= 0.5) {
     warnings.push({ code: 'MAX_HIT_DOWN', hidden: true });
   }
-  const mana = manaSustainLost(rawCur, rawCand);
-  if (mana) warnings.push({ code: 'RESOURCE_FAILURE', severity: 'critical', metric: 'mana', values: mana });
-  warnings.push(...attributeWarnings(rawCur, rawCand), ...equipWarnings(item, rawCur, rawCand));
+  warnings.push(...manaWarnings(rawCur, rawCand), ...attributeWarnings(rawCur, rawCand), ...equipWarnings(item, rawCur, rawCand));
   const floor = num(rawCur, 'RequiredEHP') ?? num(rawCand, 'RequiredEHP');
   const ehp = profile.ehp;
   if (floor !== null && ehp.current !== null && ehp.candidate !== null && ehp.candidate < floor - 0.5 && floor - 0.5 <= ehp.current) {
@@ -310,7 +322,7 @@ function buildWarnings(profile, resist, rawCur, rawCand, item) {
 function evaluateGuardrails(codes, resist, profile) {
   const applied = [];
   const add = (code, ceiling = GUARDRAILS[code].ceiling) => applied.push({ code, ceiling, notViable: GUARDRAILS[code].notViable });
-  for (const code of ['BUILD_INVALID', 'MAIN_SKILL_INVALID', 'EQUIP_REQUIREMENT_NOT_MET', 'ATTRIBUTE_REQUIREMENT_LOST', 'RESOURCE_FAILURE']) {
+  for (const code of ['BUILD_INVALID', 'MAIN_SKILL_INVALID', 'EQUIP_REQUIREMENT_NOT_MET', 'ATTRIBUTE_REQUIREMENT_LOST', 'MANA_COST_EXCEEDS_POOL']) {
     if (codes.has(code)) add(code);
   }
   if (codes.has('RES_CAP_LOST')) {

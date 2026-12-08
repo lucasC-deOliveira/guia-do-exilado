@@ -16,6 +16,7 @@ export class GuideFiltersComponent {
   protected readonly levels = GUIDE_LEVELS;
   protected readonly creators = computed(() =>
     [...new Set(this.state.all().map((g) => g.creator))]
+      .filter((id): id is string => !!id)
       .map((id) => ({ id, name: this.state.creator(id)?.name ?? id }))
       .sort((a, b) => a.name.localeCompare(b.name)),
   );

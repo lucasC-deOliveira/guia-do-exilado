@@ -56,12 +56,42 @@ export interface PobBuildMeta {
   suggestedName?: string;
 }
 
+export interface MobalyticsGearTarget {
+  slot: string;
+  uniqueName: string;
+  baseName: string;
+  modifiers: string[];
+}
+
+export interface MobalyticsVariant {
+  name: string;
+  items: MobalyticsGearTarget[];
+  gems: string[];
+  skillGroups?: { id: string; supports: string[] }[];
+  ascendancy?: string;
+  passives?: { id: string; weaponSet?: 1 | 2 }[];
+  passiveCount: number;
+}
+
+export interface MobalyticsGuide {
+  url: string;
+  name: string;
+  variant?: string;
+  pageRead: boolean;
+  variants?: MobalyticsVariant[];
+  variantIndex?: number;
+}
+
 export interface PobBuildProfile {
   id: string;
   name: string;
+  characterName?: string;
+  role?: 'character' | 'guide';
   sourceKind: PobSourceKind;
   xmlPath: string;
   sourceRef?: string;
+  guideProfileId?: string;
+  mobalyticsGuide?: MobalyticsGuide;
   context: PobContext;
   itemSetId?: string;
   treeSetId?: string;

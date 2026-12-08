@@ -43,7 +43,7 @@
 }
 
 @if (view() === 'upgrade') {
-  <app-pob-upgrade (testItem)="testFromTrade($event)" />
+  <app-pob-upgrade (testItem)="testFromTrade($event)" (openBuilds)="view.set('builds')" />
 }
 
 <!-- Kept alive while hidden, so the comparison on screen stays. -->
@@ -53,7 +53,188 @@
   <ng-container *ngTemplateOutlet="startTpl" />
 }
 
+<ng-template #buildImport let-role>
+  <div class="role-actions">
+    <button class="btn small" [disabled]="pob.busy() || importing()" (click)="importBuild(role, 'xml')">
+      {{ 'pob.role.file' | t }}
+    </button>
+    <button class="btn small" [disabled]="importing()" [attr.aria-expanded]="importRole() === role" (click)="toggleImport(role)">
+      {{ 'pob.role.link' | t }}
+    </button>
+  </div>
+  @if (importRole() === role) {
+    <form class="imp-body" (ngSubmit)="importBuild(role, 'code')">
+      <input name="buildName" [ngModel]="importName()" (ngModelChange)="importName.set($event)"
+        [attr.aria-label]="'pob.profiles.importNamePh' | t" [placeholder]="'pob.profiles.importNamePh' | t" />
+      <textarea rows="3" name="buildCode" [ngModel]="importCode()" (ngModelChange)="importCode.set($event)"
+        [attr.aria-label]="'pob.role.link' | t"
+        [placeholder]="(role === 'guide' ? 'pob.role.guideLinkHint' : 'pob.profiles.importCodePh') | t"></textarea>
+      @if (openingMobalytics()) {
+        <p role="status">{{ 'pob.role.mobaOpening' | t }}</p>
+      }
+      @if (importError(); as failure) {
+        <p role="alert" [title]="failure.detail || ''">{{ failure.key | t }}</p>
+      }
+      <div class="acts-end">
+        <button class="btn small primary" type="submit" [disabled]="importing() || pob.busy() || !importCode().trim()">
+          {{ (importing() ? 'pob.role.importing' : 'pob.profiles.importBtn') | t }}
+        </button>
+      </div>
+    </form>
+  }
+</ng-template>
+
 @if (view() === 'builds') {
+  <div class="build-roles">
+    <section class="card">
+      <h2>{{ 'pob.role.character' | t }}</h2>
+      @if (pob.activeProfile(); as current) {
+        <p>{{ current.name }}</p>
+        @if (current.xmlPath) {
+          <div class="role-actions">
+            <button class="btn small" [disabled]="openingSavedBuild()" (click)="exportSavedPob(current.id, current.name, 'open')">
+              {{ 'pob.role.openPob' | t }}
+            </button>
+            <button class="btn small" [disabled]="openingSavedBuild()" (click)="exportSavedPob(current.id, current.name, 'code')">
+              {{ 'pob.role.pobImportCode' | t }}
+            </button>
+          </div>
+        }
+      }
+      <label class="field">
+        <span class="f-lbl">{{ 'pob.character.name' | t }}</span>
+        <input [ngModel]="characterName()" (ngModelChange)="editCharacterName($event)" maxlength="64"
+          [placeholder]="'pob.character.nameHint' | t" [disabled]="importing()" />
+      </label>
+      @if ((log.character() && log.character() !== characterName()) || (pob.activeProfile() && canAssignCharacterName())) {
+        <div class="role-actions">
+          @if (log.character(); as detected) {
+          @if (detected !== characterName()) {
+            <button class="btn small" [disabled]="importing()" (click)="editCharacterName(detected)">
+              {{ 'pob.character.useDetected' | t: { name: detected } }}
+            </button>
+          }
+          }
+          @if (pob.activeProfile(); as current) {
+            @if (canAssignCharacterName()) {
+              <button class="btn small" [disabled]="importing()" (click)="assignCharacterName(current.id)">
+                {{ 'pob.character.assign' | t }}
+              </button>
+            }
+          }
+        </div>
+      }
+      @if (characterNameError()) {
+        <p class="hint" role="alert">{{ 'pob.character.duplicate' | t }}</p>
+      }
+      <ng-container *ngTemplateOutlet="buildImport; context: { $implicit: 'character' }" />
+    </section>
+    <section class="card">
+      <h2>{{ 'pob.up.guide.label' | t }}</h2>
+      @if (pob.activeProfile(); as current) {
+        @if (guideOptions().length > 1) {
+          <app-select [options]="guideOptions()" [value]="current.mobalyticsGuide ? 'mobalytics' : current.guideProfileId || ''"
+            [label]="'pob.up.guide.label' | t" [sort]="false" (valueChange)="setGuide($event)" />
+        }
+        @if (linkedPobGuide(); as reference) {
+          <div class="role-actions">
+            <button class="btn small" [disabled]="openingSavedBuild()" (click)="exportSavedPob(reference.id, reference.name, 'open')">
+              {{ 'pob.role.openPob' | t }}
+            </button>
+            <button class="btn small" [disabled]="openingSavedBuild()" (click)="exportSavedPob(reference.id, reference.name, 'code')">
+              {{ 'pob.role.pobImportCode' | t }}
+            </button>
+          </div>
+        } @else if (current.mobalyticsGuide; as guide) {
+          @if (!guide.pageRead) {
+            <p>{{ 'pob.role.mobaLinkOnly' | t }}</p>
+          }
+          <div class="role-actions">
+            <button class="btn small" (click)="openMobalytics(guide.url)">{{ 'pob.role.mobaOpen' | t }}</button>
+            <button class="btn small" (click)="pob.setMobalyticsGuide(current.id)">{{ 'pob.role.mobaRemove' | t }}</button>
+          </div>
+          @if (pob.mobalyticsVariantOptions().length > 1) {
+            <app-select [options]="pob.mobalyticsVariantOptions()" [value]="guide.variantIndex ?? null" [sort]="false"
+              [placeholder]="'pob.role.mobaVariant' | t" [label]="'pob.role.mobaVariant' | t"
+              (valueChange)="pob.chooseMobalyticsVariant($event)" />
+          }
+          @if (guide.variantIndex !== undefined && guide.variants?.[guide.variantIndex]) {
+            <div class="role-actions">
+              <button class="btn small" [disabled]="exportingGuide()" (click)="exportGuide('xml')">{{ 'pob.role.exportXml' | t }}</button>
+              <button class="btn small" [disabled]="exportingGuide()" [attr.aria-expanded]="!!currentPobExport()"
+                (click)="exportGuide('open')">
+                {{ (exportingGuide() ? 'pob.role.exporting' : 'pob.role.openPob') | t }}
+              </button>
+              <button class="btn small" [disabled]="exportingGuide()" (click)="exportGuide('code')">
+                {{ 'pob.role.pobImportCode' | t }}
+              </button>
+            </div>
+            @if (exportingGuide() && openingMobalytics()) {
+              <p class="hint" role="status">{{ 'pob.role.exportRefreshing' | t }}</p>
+            }
+            @if (currentPobExport(); as exported) {
+              <div class="imp-body">
+                @if (exported.summary; as summary) {
+                  <p class="hint">{{ 'pob.role.exportSummary' | t: { items: summary.items, passives: summary.passives } }}</p>
+                  @if (summary.missingPassives) {
+                    <p class="hint">{{ 'pob.role.exportUnmapped' | t: { count: summary.missingPassives } }}</p>
+                  }
+                }
+                @if (exported.opened) {
+                  <p class="hint" role="status">{{ 'pob.role.openPobDispatched' | t }}</p>
+                }
+                @if (!exported.opened || showGuideCode()) {
+                  <p class="hint">{{ 'pob.role.exportHow' | t }}</p>
+                  <textarea readonly rows="4" spellcheck="false" [value]="exported.code" [attr.aria-label]="'pob.role.pobCode' | t"></textarea>
+                }
+                <div class="role-actions">
+                  @if (exported.opened && !showGuideCode()) {
+                    <button class="btn small" (click)="showGuideCode.set(true)">{{ 'pob.role.showPobCode' | t }}</button>
+                  } @else {
+                    <button class="btn small primary" (click)="copyPobCode(exported.code)">{{ 'pob.role.exportCode' | t }}</button>
+                  }
+                  <button class="btn small" (click)="closePobCode()">{{ 'pob.role.exportCloseCode' | t }}</button>
+                </div>
+              </div>
+            }
+            <p class="hint">{{ 'pob.role.exportScope' | t }}</p>
+            @if (guideExportStatus(); as status) {
+              <p class="hint" role="status" [title]="status.detail || ''">{{ status.key | t }}</p>
+            }
+          }
+        }
+        <ng-container *ngTemplateOutlet="buildImport; context: { $implicit: 'guide' }" />
+      } @else {
+        <p>{{ 'pob.role.guideNeedsCharacter' | t }}</p>
+      }
+    </section>
+  </div>
+  @if (savedBuildExport(); as exported) {
+    <section class="card imp-body" [attr.aria-label]="'pob.role.pobCode' | t">
+      <b>{{ exported.name }}</b>
+      @if (exported.opened) {
+        <p class="hint" role="status">{{ 'pob.role.openPobDispatched' | t }}</p>
+      }
+      @if (!exported.opened || showSavedBuildCode()) {
+        @if (!exported.opened) {
+          <p class="hint">{{ 'pob.role.openPobNeedsCode' | t }}</p>
+        }
+        <p class="hint">{{ 'pob.role.exportHow' | t }}</p>
+        <textarea readonly rows="4" spellcheck="false" [value]="exported.code" [attr.aria-label]="'pob.role.pobCode' | t"></textarea>
+      }
+      <div class="role-actions">
+        @if (exported.opened && !showSavedBuildCode()) {
+          <button class="btn small" (click)="showSavedBuildCode.set(true)">{{ 'pob.role.showPobCode' | t }}</button>
+        } @else {
+          <button class="btn small primary" (click)="copyPobCode(exported.code, true)">{{ 'pob.role.exportCode' | t }}</button>
+        }
+        <button class="btn small" (click)="closeSavedPobCode()">{{ 'pob.role.exportCloseCode' | t }}</button>
+      </div>
+    </section>
+  }
+  @if (savedBuildExportStatus(); as status) {
+    <p class="hint" role="status" [title]="status.detail || ''">{{ status.key | t }}</p>
+  }
   <div class="cols">
     <div class="col">
       <section class="card list">
@@ -62,25 +243,40 @@
           <span class="count">{{ pob.profiles().length }}</span>
         </header>
 
-        <div class="prof-list">
-          @for (prof of pob.profiles(); track prof.id) {
-            <div class="prof" [class.on]="pob.activeProfile()?.id === prof.id">
+        <ng-template #profileDetails let-prof>
+          <span class="pname">{{ prof.characterName || prof.name }}</span>
+          <span class="pmeta">
+            @if (prof.characterName && prof.characterName !== prof.name) {
+              <span>{{ prof.name }}</span>
+            }
+            <span class="tag">{{ 'pob.profiles.source.' + prof.sourceKind | t }}</span>
+            @if (prof.meta?.ascendClassName || prof.meta?.className) {
+              <span>{{ prof.meta?.ascendClassName && prof.meta?.ascendClassName !== 'None' ? prof.meta?.ascendClassName : prof.meta?.className }}</span>
+            }
+            @if (prof.meta?.level) {
+              <span>{{ 'level.char' | t }} {{ prof.meta?.level }}</span>
+            }
+          </span>
+        </ng-template>
+
+        @for (group of profileGroups(); track group.role) {
+          <h3 class="sec">{{ group.title | t }}</h3>
+          <div class="prof-list">
+          @for (prof of group.profiles; track prof.id) {
+            <div class="prof" [class.on]="pob.activeProfile()?.id === prof.id || linkedPobGuide()?.id === prof.id">
               @if (editingId() === prof.id) {
                 <input class="rename-inp" [ngModel]="editingName()" (ngModelChange)="editingName.set($event)" (keydown.enter)="saveRename(prof.id)" (keydown.escape)="editingId.set('')" />
                 <button class="icon-btn" (click)="saveRename(prof.id)" [attr.aria-label]="'pob.profiles.rename' | t"><app-icon name="check" [size]="14" /></button>
               } @else {
-                <button class="prof-main" (click)="pob.selectProfile(prof.id)">
-                  <span class="pname">{{ prof.name }}</span>
-                  <span class="pmeta">
-                    <span class="tag">{{ 'pob.profiles.source.' + prof.sourceKind | t }}</span>
-                    @if (prof.meta?.ascendClassName || prof.meta?.className) {
-                      <span>{{ prof.meta?.ascendClassName && prof.meta?.ascendClassName !== 'None' ? prof.meta?.ascendClassName : prof.meta?.className }}</span>
-                    }
-                    @if (prof.meta?.level) {
-                      <span>{{ 'level.char' | t }} {{ prof.meta?.level }}</span>
-                    }
-                  </span>
-                </button>
+                @if (group.role === 'character') {
+                  <button class="prof-main" (click)="pob.selectProfile(prof.id)">
+                    <ng-container *ngTemplateOutlet="profileDetails; context: { $implicit: prof }" />
+                  </button>
+                } @else {
+                  <div class="prof-main guide-profile">
+                    <ng-container *ngTemplateOutlet="profileDetails; context: { $implicit: prof }" />
+                  </div>
+                }
                 <div class="row-acts">
                   <button class="icon-btn" [title]="'pob.profiles.rename' | t" [attr.aria-label]="'pob.profiles.rename' | t" (click)="startRename(prof.id, prof.name)">
                     <app-icon name="edit" [size]="14" />
@@ -91,31 +287,11 @@
                 </div>
               }
             </div>
-          } @empty {
-            <p class="empty">{{ 'pob.profiles.empty' | t }}</p>
           }
-        </div>
-
-        <button class="btn primary wide" [disabled]="pob.busy()" (click)="pob.addProfileFromXml()">
-          <app-icon name="plus" [size]="14" /> {{ 'pob.profiles.addXml' | t }}
-        </button>
-
-        <div class="import" [class.open]="importOpen()">
-          <button class="imp-toggle" (click)="importOpen.set(!importOpen())" [attr.aria-expanded]="importOpen()">
-            <app-icon name="download" [size]="14" />
-            <span>{{ 'pob.profiles.importTitle' | t }}</span>
-            <app-icon name="chevronDown" [size]="13" class="chev" />
-          </button>
-          @if (importOpen()) {
-            <div class="imp-body">
-              <input [ngModel]="importName()" (ngModelChange)="importName.set($event)" [placeholder]="'pob.profiles.importNamePh' | t" />
-              <textarea rows="3" [ngModel]="importCode()" (ngModelChange)="importCode.set($event)" [placeholder]="'pob.profiles.importCodePh' | t"></textarea>
-              <div class="acts-end">
-                <button class="btn small primary" [disabled]="pob.busy() || !importCode().trim()" (click)="submitCode()">{{ 'pob.profiles.importBtn' | t }}</button>
-              </div>
-            </div>
-          }
-        </div>
+          </div>
+        } @empty {
+          <p class="empty">{{ 'pob.profiles.empty' | t }}</p>
+        }
 
         <div class="skill-hint">
           <b><app-icon name="info" [size]="14" /> {{ 'pob.hint.title' | t }}</b>

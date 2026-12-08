@@ -89,8 +89,8 @@ export class GuidesState {
     this.saved.update((s) => ({ ...s, [list]: s[list].includes(id) ? s[list].filter((i) => i !== id) : [...s[list], id] }));
   }
 
-  creator(id: string): BuildCreator | undefined {
-    return this.builds.creator(id);
+  creator(id: string | undefined): BuildCreator | undefined {
+    return id ? this.builds.creator(id) : undefined;
   }
 
   link(url: string, ev?: Event): void {

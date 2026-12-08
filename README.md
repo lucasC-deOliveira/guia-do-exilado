@@ -2,12 +2,22 @@
 
 <p align="center">Ferramenta gratuita para quem joga <b>Path of Exile 2</b>, em português e inglês.</p>
 
-<p align="center"><b><a href="https://github.com/zahduk/guia-do-exilado/releases/latest">Baixar a última versão</a></b> · <a href="https://github.com/zahduk/guia-do-exilado/wiki">Como usar (Wiki)</a> · <a href="https://discord.gg/aby2dDHtgt">Discord</a> · <a href="#apoie-o-projeto">Apoie o projeto</a></p>
+<p align="center"><b><a href="https://github.com/lucasC-deOliveira/guia-do-exilado/releases/latest">Baixar a última versão</a></b> &middot; <a href="https://github.com/lucasC-deOliveira/guia-do-exilado/issues">Problemas e sugestões</a></p>
 
 <p align="center"><img src=".github/imagens/campanha.jpg" alt="Aba Campanha do Guia do Exilado" width="900"></p>
 
 
 > Na primeira vez, o Windows pode avisar "aplicativo não reconhecido". Clique em **Mais informações → Executar assim mesmo**. Isso acontece porque o aplicativo ainda não tem certificado de assinatura.
+
+## O que mudou neste fork
+
+Este fork parte do Guia do Exilado de Zahduk e colaboradores. [Projeto original](https://github.com/zahduk/guia-do-exilado) · [Créditos e licenças](NOTICE.md)
+
+- **Minhas builds** guarda o estado atual e um guia alvo por personagem. O app detecta o personagem pelo log do jogo e permite selecioná-lo manualmente. O estado atual e os guias do Path of Building 2 (PoB2) podem ser importados por arquivo XML, código ou link.
+- **Guias do Mobalytics** podem ser importados por link, com as variantes disponíveis para seleção no app. A variante escolhida pode ser exportada para o PoB2 com árvore, gemas e equipamentos do guia. As builds podem ser abertas no PoB2 ou copiadas como código de importação.
+- **Upgrader** compara o equipamento atual com o guia, indica próximos passos e permite buscar itens do alvo no mercado. **Comparar item** usa o estado atual para medir o impacto do item e o guia para mostrar a proximidade com o objetivo.
+- **Regex → Build alvo** gera buscas para um item ou para todo o equipamento do guia, com uma expressão por item. Você pode escolher os mods incluídos e editar seus valores mínimos. O gerador preenche o mínimo quando o guia fornece um valor inteiro compatível. Os filtros de atributo das bases também entram na expressão gerada.
+- **Distribuição** usa o repositório deste fork para releases e atualizações. O painel de apoio e a integração de status da Twitch do projeto original foram removidos.
 
 ## Pra que serve?
 
@@ -50,12 +60,6 @@
 
 **Vai ter para o PoE 1?** Sim, mas por enquanto o foco é o PoE 2.
 
-## Apoie o projeto
-
-O Guia do Exilado é e sempre vai ser gratuito, sem anúncios. Se ele te ajuda e você quiser apoiar, qualquer valor ajuda a manter o projeto andando.
-
-**[Doar pelo LivePix](https://livepix.gg/zahduk)**
-
 ## Para desenvolvedores
 
 Requisitos: Node.js 22+.
@@ -75,7 +79,19 @@ Path of Exile é marca da Grinding Gear Games; este projeto não é afiliado à 
 
 Free companion app for **Path of Exile 2**, in English and Portuguese.
 
-**[Download the latest version](https://github.com/zahduk/guia-do-exilado/releases/latest)** · [How to use (Wiki)](https://github.com/zahduk/guia-do-exilado/wiki) · [Discord](https://discord.gg/aby2dDHtgt)
+**[Download the latest version](https://github.com/lucasC-deOliveira/guia-do-exilado/releases/latest)** · [Issues and suggestions](https://github.com/lucasC-deOliveira/guia-do-exilado/issues)
+
+### What changed in this fork
+
+This fork builds on Guia do Exilado by Zahduk and contributors. [Original project](https://github.com/zahduk/guia-do-exilado) · [Credits and licenses](NOTICE.md)
+
+- **My Builds** stores the current build and one target guide per character. Character selection can follow the game log or be set manually. PoB2 builds can be imported from an XML file, code, or link.
+- **Mobalytics guides** import from a link and let you pick a variant in the app. The selected variant can be exported to PoB2 with its tree, gems, and gear. Builds can be opened in PoB2 or copied as import codes.
+- **Upgrader and Compare Item** use the current build to assess upgrades and the target guide to identify gear gaps, suggest next steps, and search trade for target items.
+- **Regex → Target build** generates one search per item for the selected item or the entire guide. You can choose which modifiers to include and edit their minimums. Compatible whole-number values from the guide prefill the minimum. Base attribute filters also apply to the generated expression.
+- **Distribution** uses this fork's releases and update feed. The original support panel and Twitch status integration were removed.
+
+### Features
 
 - **Campaign:** step-by-step acts that advance as you play, with timer, per-act times and each area's permanent bonuses.
 - **HUD:** the current step over the game, with vendor tips and boss rewards.
@@ -97,6 +113,5 @@ Free companion app for **Path of Exile 2**, in English and Portuguese.
 
 Follows GGG's rules: one action per key, no screen reading, no memory access.
 
-**Support the project:** the app is free and always will be. If it helps you, you can chip in on [LivePix](https://livepix.gg/zahduk).
 
 MIT license.

@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, computed, effect, inject, input, output, signal, untracked } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import type { CompareSlotEntry, PobEvaluateData } from '../background/bridge';
+import type { CompareSlotEntry, PobEvaluateData, PobGuideTarget } from '../background/bridge';
+import { bridge } from '../background/bridge';
 import { ConfigService } from '../background/config.service';
 import { PobService } from '../background/pob.service';
 import { CompareResultComponent } from '../compare/compare-result.component';
@@ -29,13 +30,53 @@ export class PobCompareComponent {
   private readonly lang = inject(ItemLangService);
 
   protected readonly raw = signal('');
-  protected readonly result = signal<PobEvaluateData | null>(null);
+  private readonly evaluation = signal<{ data: PobEvaluateData; raw: string; profileKey: string } | null>(null);
+  private readonly profileKey = computed(() => {
+    const profile = this.pob.activeProfile();
+    return profile ? JSON.stringify([profile.id, profile.xmlPath, profile.context, profile.itemSetId, profile.treeSetId, profile.loadoutId]) : '';
+  });
+  protected readonly evaluated = computed(() => {
+    const result = this.evaluation();
+    return result?.profileKey === this.profileKey() ? result : null;
+  });
+  protected readonly result = computed(() => this.evaluated()?.data ?? null);
   protected readonly slot = signal('');
   protected readonly editOpen = signal(false);
   protected readonly modsOpen = signal(false);
   protected readonly clipError = signal(false);
 
   protected readonly hotkey = computed(() => this.cfg.config().hotkeys.pobCompare || '');
+  private runId = 0;
+
+  protected readonly linkedGuide = computed(() => {
+    const id = this.pob.activeProfile()?.guideProfileId;
+    return this.pob.guideProfiles().find((guide) => guide.id === id && guide.xmlPath);
+  });
+  protected readonly mobalyticsVariant = computed(() => {
+    const guide = this.pob.mobalyticsGuide();
+    return guide?.variantIndex === undefined ? undefined : guide.variants?.[guide.variantIndex];
+  });
+  protected readonly desiredBuild = computed<{ name: string; target: PobGuideTarget } | null>(() => {
+    const source = this.pob.mobalyticsGuide();
+    const variant = this.mobalyticsVariant();
+    if (source && variant && source.variantIndex !== undefined) {
+      return { name: variant.name, target: { kind: 'mobalytics', url: source.url, variantIndex: source.variantIndex } };
+    }
+    const guide = this.linkedGuide();
+    return guide ? { name: guide.name, target: { kind: 'pob', id: guide.id } } : null;
+  });
+  private readonly guideResult = signal<PobEvaluateData | null>(null);
+  protected readonly guideLoading = signal(false);
+  protected readonly guideError = signal<'restart' | 'treeMissing' | 'failed' | null>(null);
+
+  protected readonly targetSlot = computed(() =>
+    this.guideResult()?.slots.find((candidate) => candidate.pob_slot === this.activeSlot()?.pob_slot),
+  );
+  protected readonly targetResult = computed(() => {
+    const guide = this.guideResult();
+    const slot = this.targetSlot();
+    return guide && slot ? { ...guide, presentation: slot.presentation, slots: [slot] } : null;
+  });
 
   protected readonly activeSlot = computed<CompareSlotEntry | null>(() => {
     const slots = this.result()?.slots ?? [];
@@ -51,7 +92,7 @@ export class PobCompareComponent {
     return s ? this.i18n.t('pob.cmp.auto', { slot: slotLabel(this.i18n, s.label) }) : this.i18n.t('pob.cmp.waitSlot');
   });
 
-  protected readonly item = computed(() => readItemText(this.raw()));
+  protected readonly item = computed(() => readItemText(this.evaluated()?.raw ?? this.raw()));
 
   // Name and base only: PoB does not send its modifiers.
   protected readonly current = computed(() => {
@@ -63,7 +104,7 @@ export class PobCompareComponent {
 
   // The icon looks for English words in the base ("Bow", not "Arco").
   protected readonly itemIcon = computed(() => {
-    const en = readItemText(this.lang.translate(this.raw()));
+    const en = readItemText(this.lang.translate(this.evaluated()?.raw ?? this.raw()));
     return slotIcon(this.activeSlot()?.pob_slot ?? '', en?.base || en?.name || '');
   });
   protected readonly currentIcon = computed(() => slotIcon(this.activeSlot()?.pob_slot ?? '', this.current()?.base ?? ''));
@@ -87,7 +128,34 @@ export class PobCompareComponent {
         return;
       }
       untracked(() => {
-        if (this.result()) void this.run();
+        if (this.evaluation()) void this.run();
+      });
+    });
+    effect((onCleanup) => {
+      const candidate = this.evaluated();
+      const desired = this.desiredBuild();
+      this.guideResult.set(null);
+      this.guideLoading.set(false);
+      this.guideError.set(null);
+      if (!candidate || !desired) return;
+      const evaluate = bridge.pob.evaluateGuide;
+      if (typeof evaluate !== 'function') {
+        this.guideError.set('restart');
+        return;
+      }
+      let canceled = false;
+      onCleanup(() => { canceled = true; });
+      this.guideLoading.set(true);
+      void evaluate(desired.target, untracked(() => this.lang.translate(candidate.raw))).then((response) => {
+        if (canceled) return;
+        if (response.ok) this.guideResult.set(response.data);
+        else this.guideError.set(response.code === 'MOBALYTICS_TREE_MISSING' ? 'treeMissing' : 'failed');
+      }).catch((error) => {
+        if (canceled) return;
+        const message = error instanceof Error ? error.message : String(error);
+        this.guideError.set(/no handler registered.*evaluate-guide/i.test(message) ? 'restart' : 'failed');
+      }).finally(() => {
+        if (!canceled) this.guideLoading.set(false);
       });
     });
   }
@@ -111,14 +179,17 @@ export class PobCompareComponent {
 
   protected async run(): Promise<void> {
     const raw = this.raw().trim();
-    if (!raw) return;
+    const profileKey = this.profileKey();
+    if (!raw || !profileKey) return;
+    const id = ++this.runId;
     this.clipError.set(false);
     const res = await this.pob.evaluateText(raw);
+    if (id !== this.runId || profileKey !== this.profileKey()) return;
     if (!res.ok) {
-      this.result.set(null);
+      this.evaluation.set(null);
       return;
     }
-    this.result.set(res.data);
+    this.evaluation.set({ data: res.data, raw, profileKey });
     this.slot.set(res.data.recommended_slot || res.data.slots[0]?.pob_slot || '');
     this.modsOpen.set(false);
   }

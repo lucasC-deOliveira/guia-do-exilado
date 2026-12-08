@@ -7,7 +7,8 @@ import { registerHooks } from 'node:module';
 registerHooks({
   resolve: (spec, ctx, next) => (spec.startsWith('./') && !path.extname(spec) && ctx.parentURL?.endsWith('.ts') ? next(spec + '.ts', ctx) : next(spec, ctx)),
 });
-const { statLines, modTokens, numberAtLeast, hasMin } = await import('../renderer/src/web/stash-search/mod-regex.ts');
+const { statLines, modTokens, numberAtLeast, hasMin, matchingBases, buildModSearch } = await import('../renderer/src/web/stash-search/mod-regex.ts');
+const { guideBaseRegex, guideUniqueRegex } = await import('../renderer/src/web/stash-search/guide-regex.ts');
 
 const root = path.resolve(import.meta.dirname, '..');
 const dir = path.join(root, 'renderer', 'public', 'data', 'regex');
@@ -25,6 +26,46 @@ for (const n of [1, 5, 9, 10, 45, 99, 100, 105, 199, 250, 999, 1000]) {
 const sample = (line, n) => line.replace(/#/g, String(n));
 
 const allBases = fs.readdirSync(dir).flatMap((file) => JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8')).bases.map((b) => ({ file, ...b })));
+
+const bows = JSON.parse(fs.readFileSync(path.join(dir, 'bows.json'), 'utf8'));
+const guideBase = bows.bases.find((base) => base.en === 'Dualstring Bow');
+for (const lang of ['en', 'pt']) {
+  const itemClass = lang === 'pt' ? 'm: arc' : 's: bow';
+  const guideMods = [
+    '{range:0.8}96% increased Physical Damage',
+    '(12-15)% increased Attack Speed',
+    'Unsupported guide text',
+  ];
+  const search = guideBaseRegex(bows, lang, guideBase, itemClass, guideMods);
+  const included = search?.options.filter((mod) => mod.included) ?? [];
+  if (!search || search.text.length > 250 || included.length !== 2) fail(`target build ${lang}: expected two recognized guide mods`);
+  else {
+    const terms = [...search.text.matchAll(/"([^"]+)"/g)].map(([, term]) => new RegExp(term, 'i'));
+    if (!terms[1].test(guideBase[lang]) || terms[1].test(bows.bases[0][lang])) fail(`target build ${lang}: picked the wrong base`);
+    const lines = statLines(bows);
+    const roll = (mod, value) => sample(lines.find((line) => line.key === mod.key)[lang], value);
+    if (terms.slice(2).some((term, i) => !term.test(roll(included[i], included[i].min || 12)))) fail(`target build ${lang}: the guide mod does not match`);
+    const filters = [...search.text.matchAll(/"([^"]+)"/g)].map(([, term]) => term);
+    const oneMod = guideBaseRegex(bows, lang, guideBase, itemClass, guideMods, new Set([included[1].key]));
+    const baseOnly = guideBaseRegex(bows, lang, guideBase, itemClass, guideMods, new Set());
+    if (oneMod?.text !== [filters[0], filters[1], filters[3]].map((term) => `"${term}"`).join(' ')) fail(`target build ${lang}: deselected mod stayed in regex`);
+    if (baseOnly?.text !== filters.slice(0, 2).map((term) => `"${term}"`).join(' ')) fail(`target build ${lang}: deselecting all mods did not preserve the base filter`);
+    const damage = included.find((mod) => mod.key === '#% increased Physical Damage');
+    if (!damage?.canMin || damage.min !== 96 || damage.label.includes('96%')) fail(`target build ${lang}: expected guide roll in the minimum field only`);
+    else {
+      const term = terms[2 + included.indexOf(damage)];
+      if (term.test(roll(damage, 95)) || !term.test(roll(damage, 96)) || !term.test(roll(damage, 105))) fail(`target build ${lang}: incorrect default minimum roll`);
+      const cleared = guideBaseRegex(bows, lang, guideBase, itemClass, guideMods, new Set([damage.key]), new Map([[damage.key, 0]]));
+      if (!new RegExp(cleared.text.split('"')[5], 'i').test(roll(damage, 95))) fail(`target build ${lang}: clearing the minimum did not remove the guide value`);
+    }
+    checked++;
+    checked += 2;
+  }
+  const unique = guideUniqueRegex('Example (Unique)', lang);
+  const name = new RegExp(unique.text.split('"')[3], 'i');
+  if (!name.test('Example (Unique)') || name.test('Example Unique')) fail(`target build ${lang}: the unique name was not escaped`);
+  checked += 2;
+}
 
 for (const file of fs.readdirSync(dir)) {
   const data = JSON.parse(fs.readFileSync(path.join(dir, file), 'utf8'));
@@ -68,6 +109,27 @@ for (const file of fs.readdirSync(dir)) {
         const hit = allBases.find((o) => o.file !== file && new RegExp(term, 'i').test(o[lang]));
         if (hit) fail(`${file} ${lang}: base "${term}" também acha "${hit[lang]}"`);
       }
+    }
+    for (const attr of new Set(data.bases.map((b) => b.sub).filter(Boolean))) {
+      const selected = matchingBases(data.bases, [], attr);
+      const group = tokens.baseGroup(selected);
+      const search = buildModSearch({ required: [group], picked: [], mode: 'any' }, tokens);
+      if (!search.text || search.over) fail(`${file} ${lang}: filtro ${attr} sem regex utilizável`);
+      const rx = new RegExp(group, 'i');
+      for (const base of data.bases) {
+        const uniqueToAttribute = !data.bases.some((other) => other.sub !== attr && other[lang] === base[lang]);
+        if (rx.test(base[lang]) !== (base.sub === attr && uniqueToAttribute)) {
+          fail(`${file} ${lang}: filtro ${attr} classificou errado "${base[lang]}" (${base.sub})`);
+        }
+      }
+      for (const other of [...lines.map(of), ...data.extra[lang]]) {
+        if (rx.test(sample(other, 7))) fail(`${file} ${lang}: filtro ${attr} também acha o modificador "${other}"`);
+      }
+      const wrong = data.bases.find((b) => b.sub !== attr);
+      if (wrong && matchingBases(data.bases, [wrong.en], attr).length) {
+        fail(`${file} ${lang}: uma base escolhida de outro atributo passou pelo filtro ${attr}`);
+      }
+      checked++;
     }
   }
 }

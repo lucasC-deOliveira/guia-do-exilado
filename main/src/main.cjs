@@ -9,7 +9,6 @@ const storeProblem = require('./host-files/store-problem.cjs');
 const { foregroundInfo, watchForeground } = require('./app/win32.cjs');
 const { TradeClient } = require('./trade/trade.cjs');
 const { Updater } = require('./app/updater.cjs');
-const { ChannelWatcher } = require('./app/channel.cjs');
 const shared = require('./app/shared.cjs');
 const { dlog } = require('./app/debug-log.cjs');
 const appIpc = require('./app/ipc.cjs');
@@ -59,8 +58,14 @@ if (app.isPackaged) {
   delete process.env.GDE_FAKE_ELEVATED;
 }
 
-// Development/tests: separate data folder (does not touch the real settings).
-if (process.env.GDE_USER_DATA) app.setPath('userData', process.env.GDE_USER_DATA);
+// Keep the development fork separate from the installed app and its instance lock.
+if (process.env.GDE_USER_DATA) {
+  app.setPath('userData', process.env.GDE_USER_DATA);
+} else if (!app.isPackaged && process.env.ELECTRON_DEV_URL) {
+  const devData = path.join(app.getPath('appData'), 'guia-do-exilado-fork-dev');
+  fs.mkdirSync(devData, { recursive: true });
+  app.setPath('userData', devData);
+}
 
 if (!app.requestSingleInstanceLock()) {
   app.quit();
@@ -184,8 +189,6 @@ app.whenReady().then(() => {
   };
   setTimeout(autoCheck, 8000);
   updateTimer = setInterval(autoCheck, 6 * 60 * 60 * 1000);
-  shared.channel = new ChannelWatcher((st) => overlays.send(shared.mainWin, 'channel:status', st), dlog, () => true);
-  shared.channel.start();
   obsMirror.startObs();
   clipboardWatch.startClipboardWatch();
 
@@ -204,7 +207,6 @@ app.on('will-quit', () => {
   if (focusTimer) clearInterval(focusTimer);
   clipboardWatch.stopClipboardWatch();
   if (updateTimer) clearInterval(updateTimer);
-  shared.channel?.stop();
   shared.obs?.stop();
   obsMirror.stopObsMirror();
   logSession.stopWatcher();

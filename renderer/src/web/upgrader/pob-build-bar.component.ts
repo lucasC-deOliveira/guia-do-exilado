@@ -17,7 +17,9 @@ export class PobBuildBarComponent {
   protected readonly pob = inject(PobService);
   private readonly i18n = inject(I18n);
 
-  protected readonly buildOptions = computed<SelectOption[]>(() => this.pob.profiles().map((p) => ({ value: p.id, label: p.name })));
+  protected readonly buildOptions = computed<SelectOption[]>(() =>
+    this.pob.characterProfiles().map((p) => ({ value: p.id, label: p.characterName || p.name })),
+  );
 
   protected readonly stats = computed(() => barStats(this.pob.loadedBuild(), this.i18n));
 

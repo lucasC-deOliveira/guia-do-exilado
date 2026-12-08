@@ -4,20 +4,32 @@ import { NgTemplateOutlet } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import {
   bridge,
+  type PobBuildData,
   type PobTraderResultItem,
   type PobTraderSearchResult,
   type PobTraderSlotInfo,
+  type PobTraderItemSummary,
+  type PobTraderMetaData,
   type TradeAuthState,
 } from '../background/bridge';
 import { DataService } from '../background/data.service';
 import { PobService } from '../background/pob.service';
+import type { MobalyticsVariant, PobBuildProfile } from '../background/models';
 import { slotLabel } from '../compare/compare-text';
 import { groupPobLines, pobLines } from '../compare/compare-view';
 import { I18n, TPipe } from '../i18n/i18n';
 import { WaystoneTradeService } from '../map-check/waystone-trade.service';
 import { DEFAULT_WEIGHTS, MAX_PAGES, PobUpgradeStore } from './pob-upgrade.store';
+import { guideSimilarity } from './guide-similarity';
 import { IconComponent } from '../ui/icon.component';
 import { SelectComponent, type SelectOption } from '../ui/select.component';
+
+interface GearDifference {
+  slot: PobTraderSlotInfo;
+  target: PobTraderItemSummary;
+  priority: number;
+  modifiers?: string[];
+}
 
 // Same limit as PoB2.
 const MAX_CONSTRAINTS = 5;
@@ -43,6 +55,243 @@ export class PobUpgradeComponent implements OnInit, OnDestroy {
   private readonly data = inject(DataService);
   private readonly i18n = inject(I18n);
 
+  protected readonly guideOptions = computed<SelectOption[]>(() => [
+    { value: '', label: this.i18n.t('pob.up.guide.none') },
+    ...this.guideCandidates().map((p) => ({ value: p.id, label: p.name })),
+  ]);
+  protected readonly guideCandidates = computed(() => {
+    const current = this.pob.activeProfile();
+    return this.pob.guideProfiles().filter((p) => p.xmlPath && p.xmlPath !== current?.xmlPath);
+  });
+  protected readonly guideId = computed(() => {
+    const id = this.pob.activeProfile()?.guideProfileId;
+    return id && this.guideCandidates().some((p) => p.id === id) ? id : '';
+  });
+  protected readonly checkingGuide = signal(false);
+  private readonly guideCheck = signal<{ profileId: string; candidateIds: string[]; suggestedId?: string; failed?: boolean } | null>(null);
+  protected readonly guideCheckResult = computed(() => {
+    const check = this.guideCheck();
+    const ids = this.guideCandidates().map((p) => p.id);
+    if (check && check.profileId === this.pob.activeProfile()?.id &&
+        check.candidateIds.length === ids.length && ids.every((id) => check.candidateIds.includes(id))) {
+      return check;
+    }
+    return null;
+  });
+  protected readonly suggestedGuide = computed(() =>
+    this.guideCandidates().find((p) => p.id === this.guideCheckResult()?.suggestedId),
+  );
+
+  protected setGuide(value: string | number): void {
+    const current = this.pob.activeProfile();
+    if (!current) return;
+    this.pob.updateGuide(current.id, String(value));
+    this.guideCheck.set(null);
+  }
+
+  protected async suggestGuide(): Promise<void> {
+    const current = this.pob.activeProfile();
+    const candidates = this.guideCandidates();
+    if (!current || !candidates.length || this.checkingGuide()) return;
+    const candidateIds = candidates.map((p) => p.id);
+    this.checkingGuide.set(true);
+    this.guideCheck.set(null);
+    try {
+      const build = await this.pob.buildData(current.id);
+      if (!build.ok || build.data.profileId !== current.id) throw new Error('Could not read current build');
+      const matches: { id: string; score: number }[] = [];
+      let failed = false;
+      for (const candidate of candidates) {
+        const guide = await this.pob.buildData(candidate.id);
+        if (!guide.ok || guide.data.profileId !== candidate.id) {
+          failed = true;
+          continue;
+        }
+        const score = guideSimilarity(build.data, guide.data);
+        if (score > 0) matches.push({ id: candidate.id, score });
+      }
+      matches.sort((a, b) => b.score - a.score);
+      const [best, next] = matches;
+      const suggestedId = best && (!next || best.score - next.score >= 0.1) ? best.id : undefined;
+      this.guideCheck.set({ profileId: current.id, candidateIds, suggestedId, failed });
+    } catch {
+      this.guideCheck.set({ profileId: current.id, candidateIds, failed: true });
+    } finally {
+      this.checkingGuide.set(false);
+    }
+  }
+
+  protected readonly comparingGear = signal(false);
+  private readonly gearComparison = signal<{
+    key: string;
+    slots: GearDifference[];
+    missingGems?: string[];
+    missingPassives?: number;
+    failed?: boolean;
+  } | null>(null);
+  protected readonly currentGearComparison = computed(() => {
+    const comparison = this.gearComparison();
+    return comparison?.key === this.gearKey() ? comparison : null;
+  });
+  protected readonly gearDifferences = computed(() => this.currentGearComparison()?.slots ?? []);
+  protected readonly mobalyticsVariant = computed(() => {
+    const source = this.pob.activeProfile()?.mobalyticsGuide;
+    return source?.variantIndex === undefined ? undefined : source.variants?.[source.variantIndex];
+  });
+
+  private gearKey(): string {
+    const guide = this.guideCandidates().find((p) => p.id === this.guideId());
+    const mobalytics = this.pob.activeProfile()?.mobalyticsGuide;
+    if (this.mobalyticsVariant()) return JSON.stringify([this.profileKey(), mobalytics]);
+    return guide ? JSON.stringify([this.profileKey(), guide.id, guide.xmlPath, guide.itemSetId, guide.treeSetId, guide.loadoutId]) : '';
+  }
+
+  protected async compareGuideGear(): Promise<void> {
+    const guide = this.guideCandidates().find((p) => p.id === this.guideId());
+    const current = this.pob.activeProfile();
+    const variant = this.mobalyticsVariant();
+    if (!current || (!guide && !variant) || this.comparingGear() || this.searching()) return;
+    const key = this.gearKey();
+    const currentOpts = this.buildOpts(current);
+    this.comparingGear.set(true);
+    this.gearComparison.set(null);
+    try {
+      if (variant) {
+        await this.compareMobalytics(current, variant, key);
+        return;
+      }
+      if (!guide) return;
+      const target = await bridge.pobTrader.getMeta(this.buildOpts(guide));
+      if (key !== this.gearKey()) return;
+      const actual = await bridge.pobTrader.getMeta(currentOpts);
+      if (key !== this.gearKey()) return;
+      if (!target.ok || !actual.ok) {
+        this.gearComparison.set({ key, slots: [], failed: true });
+        return;
+      }
+      const slots = this.compareGear(actual.data, target.data);
+      const profiles = await Promise.allSettled([this.pob.buildData(current.id), this.pob.buildData(guide.id)]);
+      if (key !== this.gearKey()) return;
+      const [currentData, guideData] = profiles.map((result) =>
+        result.status === 'fulfilled' && result.value.ok ? result.value.data : undefined,
+      );
+      const progression = currentData?.profileId === current.id && guideData?.profileId === guide.id
+        ? this.compareProgression(currentData, guideData, actual.data.build_meta, target.data.build_meta)
+        : {};
+      this.gearComparison.set({ key, slots, ...progression });
+    } catch {
+      this.gearComparison.set({ key, slots: [], failed: true });
+    } finally {
+      this.comparingGear.set(false);
+    }
+  }
+
+  private async compareMobalytics(current: PobBuildProfile, variant: MobalyticsVariant, key: string): Promise<void> {
+    const actual = await bridge.pobTrader.getMeta(this.buildOpts(current));
+    if (!actual.ok) {
+      if (key === this.gearKey()) this.gearComparison.set({ key, slots: [], failed: true });
+      return;
+    }
+    const targets = variant.items.flatMap((item) => {
+      if (/^Flask /.test(item.slot)) return [];
+      const slot = actual.data.slots.find((entry) => entry.slot_name === item.slot && !entry.is_jewel);
+      if (!slot) return [];
+      const target: PobTraderItemSummary = {
+        name: item.uniqueName, title: item.uniqueName, base_name: item.baseName,
+        rarity: item.uniqueName ? 'UNIQUE' : 'RARE', raw: '', type: '',
+      };
+      const equipped = slot.equipped;
+      if (equipped?.rarity === 'UNIQUE' && item.uniqueName === this.guideItemName(equipped)) return [];
+      const priority = !equipped ? 0 : item.uniqueName ? 1 : equipped.base_name !== item.baseName ? 2 : 3;
+      return [{ slot, target, priority, modifiers: item.modifiers }];
+    });
+    const slots = [...new Map(targets.map((item) => [item.slot.slot_name, item])).values()]
+      .sort((first, second) => first.priority - second.priority);
+    const [build, gemInfo] = await Promise.all([this.pob.buildData(current.id), this.pob.gemsInfo()]);
+    if (key !== this.gearKey()) return;
+    let missingGems: string[] | undefined;
+    if (build.ok && build.data.profileId === current.id && gemInfo.ok) {
+      const id = actual.data.build_meta.active_skill_set_id;
+      const set = build.data.skillSets.find((entry) => id === undefined ? entry.active : entry.id === id);
+      if (set) {
+        const names = new Map(Object.entries(gemInfo.data).map(([name, gem]) => [this.gemKey(gem.gameId || ''), name]));
+        const equipped = new Set(set.groups.filter((group) => group.enabled).flatMap((group) =>
+          group.gems.filter((gem) => gem.enabled).flatMap((gem) => [gem.name, this.gemKey(gem.gemId)]),
+        ));
+        missingGems = [...new Set(variant.gems.flatMap((gem) => {
+          const id = this.gemKey(gem);
+          const name = names.get(id);
+          return name && !equipped.has(id) && !equipped.has(name) ? [name] : [];
+        }))];
+      }
+    }
+    this.gearComparison.set({ key, slots, missingGems });
+  }
+
+  private gemKey(id: string): string {
+    return id.split('/').pop() ?? '';
+  }
+
+  private compareProgression(
+    current: PobBuildData,
+    guide: PobBuildData,
+    currentMeta: PobTraderMetaData['build_meta'],
+    guideMeta: PobTraderMetaData['build_meta'],
+  ): { missingGems?: string[]; missingPassives?: number } {
+    const activeGems = (build: PobBuildData, id?: number) => {
+      const set = build.skillSets.find((entry) => id === undefined ? entry.active : entry.id === id);
+      return set?.groups.filter((group) => group.enabled && !group.source)
+        .flatMap((group) => group.gems.filter((gem) => gem.enabled && gem.name));
+    };
+    const currentGems = activeGems(current, currentMeta.active_skill_set_id);
+    const guideGems = activeGems(guide, guideMeta.active_skill_set_id);
+    const equippedGems = new Set(currentGems?.map((gem) => gem.gemId || gem.name));
+    const missingGems = currentGems && guideGems
+      ? [...new Set(guideGems.filter((gem) => !equippedGems.has(gem.gemId || gem.name)).map((gem) => gem.name))]
+      : undefined;
+
+    const activeTree = (build: PobBuildData, id?: number) =>
+      build.treeSpecs.find((tree) => id === undefined ? tree.active : tree.id === id);
+    const currentTree = activeTree(current, currentMeta.active_tree_set_id);
+    const guideTree = activeTree(guide, guideMeta.active_tree_set_id);
+    const allocated = new Set(currentTree?.nodes);
+    const compatibleTree = currentTree?.treeVersion && guideTree?.treeVersion === currentTree.treeVersion
+      && guideTree.classId === currentTree.classId;
+    const missingPassives = compatibleTree ? guideTree.nodes.filter((node) => !allocated.has(node)).length : undefined;
+    return { missingGems, missingPassives };
+  }
+
+  private compareGear(current: PobTraderMetaData, guide: PobTraderMetaData): GearDifference[] {
+    const actualSlots = new Map(current.slots.filter((slot) => !slot.is_jewel).map((slot) => [slot.slot_name, slot]));
+    const differences: GearDifference[] = [];
+    for (const guideSlot of guide.slots) {
+      const slot = actualSlots.get(guideSlot.slot_name);
+      const target = guideSlot.equipped;
+      if (guideSlot.is_jewel || !slot || !target?.base_name ||
+          (target.rarity === 'UNIQUE' && !(target.name || target.title))) continue;
+      const equipped = slot.equipped;
+      if (equipped?.raw && equipped.raw === target.raw) continue;
+      const unique = target.rarity === 'UNIQUE';
+      const sameUnique = unique && equipped?.rarity === 'UNIQUE' &&
+        this.guideItemName(equipped) === this.guideItemName(target);
+      if (sameUnique) continue;
+      const priority = !equipped ? 0 : unique ? 1 : equipped.base_name !== target.base_name ? 2 : 3;
+      differences.push({ slot, target, priority });
+    }
+    return differences.sort((a, b) => a.priority - b.priority);
+  }
+
+  protected guideItemName(item: PobTraderItemSummary): string {
+    return item.rarity === 'UNIQUE' ? item.name || item.title : item.base_name;
+  }
+
+  protected async searchGuideItem(difference: GearDifference): Promise<void> {
+    if (this.comparingGear() || this.searching()) return;
+    if (this.slotValue() !== difference.slot.slot_name) this.onSlotChange(difference.slot.slot_name);
+    else this.clearTempBaseline();
+    await this.runSearch(difference);
+  }
+
   private handlingIncoming = false;
   private noticeTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -55,6 +304,7 @@ export class PobUpgradeComponent implements OnInit, OnDestroy {
   protected readonly progress = this.store.progress;
   protected readonly error = this.store.error;
   protected readonly notice = signal('');
+  readonly openBuilds = output<void>();
 
   // Memory only: the build file is never changed.
   protected readonly tempBaselineRaw = this.store.tempBaselineRaw;
@@ -213,6 +463,11 @@ export class PobUpgradeComponent implements OnInit, OnDestroy {
 
   constructor() {
     effect(() => {
+      if (this.result()?.guideTarget && this.store.resultGuideKey !== this.gearKey()) {
+        this.result.set(null);
+      }
+    });
+    effect(() => {
       const prof = this.pob.activeProfile();
       const loaded = this.pob.loadedBuild();
       if (!prof?.xmlPath || !loaded || this.handlingIncoming) return;
@@ -242,6 +497,10 @@ export class PobUpgradeComponent implements OnInit, OnDestroy {
 
   protected slotName(s: PobTraderSlotInfo | null): string {
     return s ? slotLabel(this.i18n, s.label || s.slot_name) : '';
+  }
+
+  protected resultSlotName(slot: string): string {
+    return slotLabel(this.i18n, slot);
   }
 
   protected statLabel(stat: string, fallback: string): string {
@@ -324,8 +583,7 @@ export class PobUpgradeComponent implements OnInit, OnDestroy {
     return p ? `${p.id}|${p.xmlPath}|${p.context}|${p.itemSetId ?? ''}|${p.treeSetId ?? ''}|${p.loadoutId ?? ''}` : '';
   }
 
-  private buildOpts() {
-    const prof = this.pob.activeProfile();
+  private buildOpts(prof: PobBuildProfile | null = this.pob.activeProfile()) {
     return {
       buildPath: prof?.xmlPath,
       pobPath: this.pob.pobConfig().pobPath || undefined,
@@ -527,9 +785,14 @@ export class PobUpgradeComponent implements OnInit, OnDestroy {
     (kind === 'required' ? this.requiredMods : this.blockedMods).update((list) => list.filter((m) => m.id !== id));
   }
 
-  protected async runSearch(): Promise<void> {
-    const slot = this.activeSlot();
-    if (!this.pob.activeProfile()?.xmlPath || !slot || this.searching()) return;
+  protected async runSearch(difference?: GearDifference): Promise<void> {
+    const slot = difference?.slot ?? this.activeSlot();
+    if (!this.pob.activeProfile()?.xmlPath || !slot || this.searching() || this.comparingGear()) return;
+    const target = difference?.target;
+    const guideTarget = target ? {
+      baseName: target.base_name,
+      uniqueName: target.rarity === 'UNIQUE' ? this.guideItemName(target) : undefined,
+    } : undefined;
     const positive = (v: number | null) => (v && v > 0 ? v : null);
     await this.run(() =>
       bridge.pobTrader.searchUpgrades({
@@ -541,6 +804,7 @@ export class PobUpgradeComponent implements OnInit, OnDestroy {
         tradeType: this.tradeType(),
         fetchPages: this.fetchPages(),
         adjustWeight: true,
+        guideTarget,
         statWeights: this.statWeights(),
         includeCorrupted: this.includeCorrupted(),
         includeMirrored: this.includeMirrored(),
@@ -554,15 +818,16 @@ export class PobUpgradeComponent implements OnInit, OnDestroy {
         minWeight: this.minWeight(),
         requiredMods: this.requiredMods(),
         blockedMods: this.blockedMods(),
-        baselineItemRaw: this.tempBaselineRaw() || undefined,
+        baselineItemRaw: guideTarget ? undefined : this.tempBaselineRaw() || undefined,
       }),
+      guideTarget ? this.gearKey() : undefined,
     );
   }
 
   protected async runUrlSearch(): Promise<void> {
     const slot = this.activeSlot();
     const url = this.pasteUrl().trim();
-    if (!this.pob.activeProfile()?.xmlPath || !slot || !url || this.searching()) return;
+    if (!this.pob.activeProfile()?.xmlPath || !slot || !url || this.searching() || this.comparingGear()) return;
     if (!/^https:\/\/(www\.|br\.)?pathofexile\.com\/trade2\/search\//i.test(url)) {
       this.error.set(this.i18n.t('pob.up.url.invalid'));
       return;
@@ -583,7 +848,10 @@ export class PobUpgradeComponent implements OnInit, OnDestroy {
     );
   }
 
-  private async run(call: () => Promise<{ ok: true; data: PobTraderSearchResult } | { ok: false; error: string }>): Promise<void> {
+  private async run(
+    call: () => Promise<{ ok: true; data: PobTraderSearchResult } | { ok: false; error: string }>,
+    guideKey?: string,
+  ): Promise<void> {
     this.searching.set(true);
     this.error.set('');
     this.progress.set({ stage: 'weights' });
@@ -591,12 +859,13 @@ export class PobUpgradeComponent implements OnInit, OnDestroy {
     try {
       const res = await call();
       // The player switched build or set while searching: this result belongs to the old one.
-      if (this.profileKey() !== startedFor) return;
+      if (this.profileKey() !== startedFor || (guideKey && guideKey !== this.gearKey())) return;
       if (!res.ok) {
         this.error.set(this.errorText(res));
         return;
       }
       if (res.data.sessionExpired) void this.loadAuth(true);
+      this.store.resultGuideKey = guideKey;
       this.result.set(res.data);
       this.selectedId.set(this.items()[0]?.id ?? '');
     } catch (err) {

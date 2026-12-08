@@ -83,7 +83,7 @@ export function buildContent({ write = true } = {}) {
   const guide = (folder, file, g) => {
     const where = `${folder}/${file}`;
     unknown(where, g, GUIDE_KEYS);
-    for (const k of ['title', 'category', 'level', 'desc', 'creator', 'readMin', 'chapters']) if (!g[k]) fail(where, `falta "${k}"`);
+    for (const k of ['title', 'category', 'level', 'desc', 'readMin', 'chapters']) if (!g[k]) fail(where, `falta "${k}"`);
     if (Array.isArray(g.chapters) && !g.chapters.length) fail(where, 'o guia precisa de pelo menos um capítulo');
     if (g.creator && !creators.some((c) => c.id === g.creator)) fail(where, `criador "${g.creator}" não existe em content/creators`);
     if (g.category && !CATEGORIES.includes(g.category)) fail(where, `categoria desconhecida "${g.category}"`);
